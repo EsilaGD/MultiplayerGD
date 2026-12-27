@@ -7,6 +7,7 @@
 #include <vector>
 #include <string>
 #include <algorithm>
+#include <functional>
 
 using namespace geode::prelude;
 
@@ -26,6 +27,17 @@ struct RemotePlayerVisual {
     HardStreak* waveTrail = nullptr;
     int lastMode = -1;
     bool wasWave = false;
+};
+
+struct BtnHandler : public CCObject {
+    std::function<void(CCObject*)> fn;
+    void onClick(CCObject* sender) { if (fn) fn(sender); }
+    static BtnHandler* create(std::function<void(CCObject*)> f) {
+        auto r = new BtnHandler();
+        r->fn = std::move(f);
+        r->autorelease();
+        return r;
+    }
 };
 
 static bool g_isMultiplayerMatch = false;
@@ -53,7 +65,9 @@ class $modify(MpPlayLayer, PlayLayer) {
         std::unordered_map<std::string, RemotePlayerVisual> visuals;
         std::vector<RemotePlayerState> latestPlayers;
         CCLabelBMFont* hudLabel = nullptr;
-        bool matchStarted = false, countdownRunning = false;
+        bool matchStarted = false;
+        bool countdownActive = false;
+        float countdownTime = 0.f;
         float syncTimer = 0.f;
         async::TaskHolder<web::WebResponse> syncListener;
     };
@@ -85,22 +99,10 @@ class $modify(MpPlayLayer, PlayLayer) {
         if (!g_isMultiplayerMatch) return true;
         auto s = CCDirector::sharedDirector()->getWinSize();
         m_fields->hudLabel = CCLabelBMFont::create("WAITING FOR OTHER PLAYER...", "bigFont.fnt");
-        m_fields->hudLabel->setScale(0.6f); m_fields->hudLabel->setPosition({s.width / 2, s.height * 0.72f});
+        m_fields->hudLabel->setScale(0.6f);
+        m_fields->hudLabel->setPosition({s.width / 2, s.height * 0.72f});
         this->addChild(m_fields->hudLabel, 100);
         return true;
-    }
-
-    void triggerInLevelCountdown() {
-        if (m_fields->countdownRunning || m_fields->matchStarted) return;
-        m_fields->countdownRunning = true;
-        m_fields->hudLabel->stopAllActions(); m_fields->hudLabel->setScale(1.1f); m_fields->hudLabel->setString("3...");
-        m_fields->hudLabel->runAction(CCSequence::create(
-            CCDelayTime::create(1.0f), CallFuncExt::create([this]() { m_fields->hudLabel->setString("2..."); }),
-            CCDelayTime::create(1.0f), CallFuncExt::create([this]() { m_fields->hudLabel->setString("1..."); }),
-            CCDelayTime::create(1.0f), CallFuncExt::create([this]() { m_fields->hudLabel->setScale(1.4f); m_fields->hudLabel->setString("GO!"); m_fields->matchStarted = true; }),
-            CCDelayTime::create(0.8f), CallFuncExt::create([this]() { m_fields->hudLabel->setVisible(false); }),
-            nullptr
-        ));
     }
 
     void syncWithServer() {
@@ -133,23 +135,45 @@ class $modify(MpPlayLayer, PlayLayer) {
                 if (pName.empty() || pName == myName) continue;
                 RemotePlayerState st;
                 st.id = p["id"].asString().unwrapOr(pName); st.name = pName;
-                st.x = (float)p["x"].asDouble().unwrapOr(0.0); st.y = (float)p["y"].asDouble().unwrapOr(0.0); st.rot = (float)p["rot"].asDouble().unwrapOr(0.0);
-                st.gamemode = (int)p["gamemode"].asInt().unwrapOr(0);
-                st.cubeId = (int)p["cubeId"].asInt().unwrapOr(1); st.shipId = (int)p["shipId"].asInt().unwrapOr(1);
-                st.ballId = (int)p["ballId"].asInt().unwrapOr(1); st.ufoId = (int)p["ufoId"].asInt().unwrapOr(1);
-                st.waveId = (int)p["waveId"].asInt().unwrapOr(1); st.robotId = (int)p["robotId"].asInt().unwrapOr(1);
-                st.spiderId = (int)p["spiderId"].asInt().unwrapOr(1); st.swingId = (int)p["swingId"].asInt().unwrapOr(1);
-                st.color1 = (int)p["color1"].asInt().unwrapOr(0); st.color2 = (int)p["color2"].asInt().unwrapOr(3);
+                st.x = static_cast<float>(p["x"].asDouble().unwrapOr(0.0));
+                st.y = static_cast<float>(p["y"].asDouble().unwrapOr(0.0));
+                st.rot = static_cast<float>(p["rot"].asDouble().unwrapOr(0.0));
+                st.gamemode = static_cast<int>(p["gamemode"].asInt().unwrapOr(0));
+                st.cubeId = static_cast<int>(p["cubeId"].asInt().unwrapOr(1));
+                st.shipId = static_cast<int>(p["shipId"].asInt().unwrapOr(1));
+                st.ballId = static_cast<int>(p["ballId"].asInt().unwrapOr(1));
+                st.ufoId = static_cast<int>(p["ufoId"].asInt().unwrapOr(1));
+                st.waveId = static_cast<int>(p["waveId"].asInt().unwrapOr(1));
+                st.robotId = static_cast<int>(p["robotId"].asInt().unwrapOr(1));
+                st.spiderId = static_cast<int>(p["spiderId"].asInt().unwrapOr(1));
+                st.swingId = static_cast<int>(p["swingId"].asInt().unwrapOr(1));
+                st.color1 = static_cast<int>(p["color1"].asInt().unwrapOr(0));
+                st.color2 = static_cast<int>(p["color2"].asInt().unwrapOr(3));
                 m_fields->latestPlayers.push_back(st);
             }
-            if (!m_fields->latestPlayers.empty() && !m_fields->matchStarted && !m_fields->countdownRunning) this->triggerInLevelCountdown();
+            if (!m_fields->latestPlayers.empty() && !m_fields->matchStarted && !m_fields->countdownActive) {
+                m_fields->countdownActive = true;
+                m_fields->countdownTime = 0.f;
+            }
         });
     }
 
     void postUpdate(float dt) {
-        if (g_isMultiplayerMatch && !m_fields->matchStarted && m_player1) m_player1->setPosition({0.f, m_player1->getPositionY()});
+        if (g_isMultiplayerMatch && !m_fields->matchStarted && m_player1) {
+            m_player1->setPosition({0.f, m_player1->getPositionY()});
+        }
         PlayLayer::postUpdate(dt);
         if (!g_isMultiplayerMatch || !m_objectLayer) return;
+
+        if (m_fields->countdownActive && m_fields->hudLabel) {
+            m_fields->countdownTime += dt;
+            float t = m_fields->countdownTime;
+            if (t < 1.0f) { m_fields->hudLabel->setScale(1.1f); m_fields->hudLabel->setString("3..."); }
+            else if (t < 2.0f) { m_fields->hudLabel->setString("2..."); }
+            else if (t < 3.0f) { m_fields->hudLabel->setString("1..."); }
+            else if (t < 3.8f) { m_fields->hudLabel->setScale(1.4f); m_fields->hudLabel->setString("GO!"); m_fields->matchStarted = true; }
+            else { m_fields->hudLabel->setVisible(false); m_fields->countdownActive = false; }
+        }
 
         m_fields->syncTimer += dt;
         if (m_fields->syncTimer >= 0.05f) { m_fields->syncTimer = 0.f; syncWithServer(); }
@@ -191,13 +215,13 @@ class $modify(MpPlayLayer, PlayLayer) {
 
 class VersusLayer : public CCLayer {
 protected:
-    CCNode *m_lobbyContainer = nullptr, *m_roomsContainer = nullptr, *m_emptyContainer = nullptr;
-    CCNode *m_createRoomContainer = nullptr, *m_levelPickerContainer = nullptr, *m_roomLobbyContainer = nullptr;
-    CCMenuItemSpriteExtra* m_backBtn = nullptr;
-    TextInput* m_roomNameInput = nullptr;
-    CCLabelBMFont *m_chooseLevelLabel = nullptr, *m_maxPlayersLabel = nullptr, *m_privacyLabel = nullptr, *m_createErrorLabel = nullptr;
-
-    int m_levelPage = 0, m_selectedLevelID = 1, m_maxPlayers = 100;
+CCNode *m_lobbyContainer = nullptr, *m_roomsContainer = nullptr, *m_emptyContainer = nullptr;
+CCNode *m_createRoomContainer = nullptr, m_levelPickerContainer = nullptr, m_roomLobbyContainer = nullptr;
+CCMenuItemSpriteExtra m_backBtn = nullptr;
+TextInput m_roomNameInput = nullptr;
+CCLabelBMFont *m_chooseLevelLabel = nullptr, *m_maxPlayersLabel = nullptr, *m_privacyLabel = nullptr, *m_createErrorLabel = nullptr;
+std::vector<Ref> m_handlers;
+int m_levelPage = 0, m_selectedLevelID = 1, m_maxPlayers = 100;
 std::string m_selectedLevelName = "Stereo Madness", m_createdRoomTitle = "";
 bool m_hasChosenLevel = false, m_hasCreatedRoom = false, m_isPublic = true;
 std::vector m_mainLevels = {
@@ -207,14 +231,21 @@ std::vector m_mainLevels = {
 {16,"Hexagon Force"},{17,"Blast Processing"},{18,"Theory of Everything 2"},
 {19,"Geometrical Dominator"},{20,"Deadlocked"},{21,"Fingerdash"},{22,"Dash"}
 };
+CCMenuItemSpriteExtra* makeBtn(CCNode* spr, std::function<void(CCObject*)> cb, CCPoint pos) {
+auto h = BtnHandler::create(std::move(cb));
+m_handlers.push_back(h);
+auto btn = CCMenuItemSpriteExtra::create(spr, h, menu_selector(BtnHandler::onClick));
+btn->setPosition(pos);
+return btn;
+}
+CCMenuItemSpriteExtra* makeBoxBtn(CCSize sz, const char* txt, CCLabelBMFont*& outLbl, std::function<void(CCObject*)> cb, CCPoint pos) {
+auto bg = CCScale9Sprite::create("square02b_001.png"); bg->setColor({130, 65, 20}); bg->setContentSize(sz);
+outLbl = CCLabelBMFont::create(txt, "goldFont.fnt"); outLbl->setScale(0.65f); outLbl->setPosition(sz / 2); bg->addChild(outLbl);
+return makeBtn(bg, std::move(cb), pos);
+}
 void hideAllViews() {
 for (auto* n : {m_lobbyContainer, m_roomsContainer, m_emptyContainer, m_createRoomContainer, m_levelPickerContainer, m_roomLobbyContainer})
 if (n) n->setVisible(false);
-}
-CCMenuItemSpriteExtra* makeBoxBtn(CCSize sz, const char* txt, CCLabelBMFont*& outLbl, std::function<void()> cb, CCPoint pos) {
-auto bg = CCScale9Sprite::create("square02b_001.png"); bg->setColor({130, 65, 20}); bg->setContentSize(sz);
-outLbl = CCLabelBMFont::create(txt, "goldFont.fnt"); outLbl->setScale(0.65f); outLbl->setPosition(sz / 2); bg->addChild(outLbl);
-auto btn = CCMenuItemExt::createSpriteExtra(bg, cb { cb(); }); btn->setPosition(pos); return btn;
 }
 void buildCreateRoomView(CCSize s) {
 m_createRoomContainer = CCNode::create(); m_createRoomContainer->setVisible(false); this->addChild(m_createRoomContainer, 4);
@@ -226,8 +257,7 @@ auto menu = CCMenu::create(); menu->setPosition({0, 0}); m_createRoomContainer->
 menu->addChild(makeBoxBtn({280.f, 36.f}, "CHOOSE LEVEL", m_chooseLevelLabel, this { onOpenLevelPicker(); }, {s.width / 2, s.height / 2 + 25.f}));
 menu->addChild(makeBoxBtn({110.f, 34.f}, "100", m_maxPlayersLabel, this { onToggleMaxPlayers(); }, {s.width / 2 - 80.f, s.height / 2 - 25.f}));
 menu->addChild(makeBoxBtn({130.f, 34.f}, "PUBLIC", m_privacyLabel, this { onTogglePrivacy(); }, {s.width / 2 + 75.f, s.height / 2 - 25.f}));
-auto createBtn = CCMenuItemExt::createSpriteExtra(ButtonSprite::create("CREATE", 130, true, "bigFont.fnt", "GJ_button_01.png", 32.f, 0.7f), this { onConfirmCreate(); });
-createBtn->setPosition({s.width / 2, s.height / 2 - 78.f}); menu->addChild(createBtn);
+menu->addChild(makeBtn(ButtonSprite::create("CREATE", 130, true, "bigFont.fnt", "GJ_button_01.png", 32.f, 0.7f), this { onConfirmCreate(); }, {s.width / 2, s.height / 2 - 78.f}));
 m_createErrorLabel = CCLabelBMFont::create("", "bigFont.fnt"); m_createErrorLabel->setColor({255, 80, 80});
 m_createErrorLabel->setScale(0.38f); m_createErrorLabel->setPosition({s.width / 2, s.height / 2 - 108.f});
 m_createErrorLabel->setVisible(false); m_createRoomContainer->addChild(m_createErrorLabel);
@@ -239,21 +269,20 @@ m_levelPickerContainer->addChild(CCLayerColor::create({165, 65, 0, 255}, s.width
 auto menu = CCMenu::create(); menu->setPosition({0, 0}); m_levelPickerContainer->addChild(menu);
 for (int i = 0; i < 4; i++) {
 int idx = m_levelPage * 4 + i;
-if (idx >= (int)m_mainLevels.size()) break;
+if (idx >= static_cast(m_mainLevels.size())) break;
 int lvlId = m_mainLevels[idx].id; std::string lvlName = m_mainLevels[idx].name;
 auto lbl = CCLabelBMFont::create(lvlName.c_str(), "bigFont.fnt"); lbl->setScale(0.75f);
-auto btn = CCMenuItemExt::createSpriteExtra(lbl, this, lvlId, lvlName {
+auto btn = makeBtn(lbl, this, lvlId, lvlName {
 m_selectedLevelID = lvlId; m_selectedLevelName = lvlName; m_hasChosenLevel = true;
 m_chooseLevelLabel->setString(m_selectedLevelName.c_str()); hideAllViews(); m_createRoomContainer->setVisible(true);
-});
-btn->setAnchorPoint({0.f, 0.5f}); btn->setPosition({45.f, s.height - 55.f - (i * 58.f)}); menu->addChild(btn);
+}, {45.f, s.height - 55.f - (i * 58.f)});
+btn->setAnchorPoint({0.f, 0.5f}); menu->addChild(btn);
 }
 if (m_levelPage == 5) {
 auto soon = CCLabelBMFont::create("Coming soon...", "bigFont.fnt"); soon->setScale(0.8f); soon->setPosition({s.width / 2, 65.f}); m_levelPickerContainer->addChild(soon);
 }
 auto down = CCSprite::createWithSpriteFrameName("edit_downBtn_001.png"); down->setColor({120, 45, 0}); down->setScale(1.6f);
-auto nextBtn = CCMenuItemExt::createSpriteExtra(down, this { m_levelPage = (m_levelPage + 1) % 6; rebuildLevelPickerPage(); });
-nextBtn->setPosition({s.width / 2, 28.f}); menu->addChild(nextBtn);
+menu->addChild(makeBtn(down, this { m_levelPage = (m_levelPage + 1) % 6; rebuildLevelPickerPage(); }, {s.width / 2, 28.f}));
 }
 void rebuildActiveRoomLobby() {
 auto s = CCDirector::sharedDirector()->getWinSize();
@@ -270,11 +299,10 @@ icon->setPosition({24.f, 22.f}); icon->setScale(0.85f); card->addChild(icon);
 auto nameLbl = CCLabelBMFont::create(pName.c_str(), "bigFont.fnt"); nameLbl->setAnchorPoint({0.f, 0.5f}); nameLbl->setScale(0.55f); nameLbl->setPosition({52.f, 22.f}); card->addChild(nameLbl);
 auto menu = CCMenu::create(); menu->setPosition({0, 0}); m_roomLobbyContainer->addChild(menu);
 auto startSpr = CCSprite::createWithSpriteFrameName("GJ_playBtn2_001.png"); startSpr->setScale(0.45f);
-auto startBtn = CCMenuItemExt::createSpriteExtra(startSpr, this { onStartMatch(); }); startBtn->setPosition({s.width - 30.f, s.height * 0.56f}); menu->addChild(startBtn);
+menu->addChild(makeBtn(startSpr, this { onStartMatch(); }, {s.width - 30.f, s.height * 0.56f}));
 auto gearSpr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png"); gearSpr->setScale(0.65f);
-auto gearBtn = CCMenuItemExt::createSpriteExtra(gearSpr, this { onRoomSettings(); }); gearBtn->setPosition({s.width - 30.f, s.height * 0.38f}); menu->addChild(gearBtn);
-auto cancelBtn = CCMenuItemExt::createSpriteExtra(ButtonSprite::create("Cancel Room", 110, true, "bigFont.fnt", "GJ_button_06.png", 28.f, 0.55f), this { onCancelRoom(); });
-cancelBtn->setPosition({s.width * 0.46f, s.height * 0.16f}); menu->addChild(cancelBtn);
+menu->addChild(makeBtn(gearSpr, this { onRoomSettings(); }, {s.width - 30.f, s.height * 0.38f}));
+menu->addChild(makeBtn(ButtonSprite::create("Cancel Room", 110, true, "bigFont.fnt", "GJ_button_06.png", 28.f, 0.55f), this { onCancelRoom(); }, {s.width * 0.46f, s.height * 0.16f}));
 }
 void rebuildRoomList() {
 auto s = CCDirector::sharedDirector()->getWinSize();
@@ -289,26 +317,24 @@ icon->setPosition({42.f, 34.f}); icon->setScale(1.1f); card->addChild(icon);
 auto nLbl = CCLabelBMFont::create(titleText.c_str(), "bigFont.fnt"); nLbl->setColor({0,0,0}); nLbl->setAnchorPoint({0.f,0.5f}); nLbl->setScale(0.65f); nLbl->setPosition({95.f,44.f}); card->addChild(nLbl);
 auto lLbl = CCLabelBMFont::create(fmt::format("(Level: {})", m_selectedLevelName).c_str(), "chatFont.fnt"); lLbl->setColor({0,0,0}); lLbl->setAnchorPoint({0.f,0.5f}); lLbl->setScale(0.85f); lLbl->setPosition({95.f,20.f}); card->addChild(lLbl);
 auto menu = CCMenu::create(); menu->setPosition({0, 0}); m_roomsContainer->addChild(menu);
-auto cardBtn = CCMenuItemExt::createSpriteExtra(card, this { onJoinRoom(); }); cardBtn->setPosition({s.width / 2, s.height * 0.72f}); menu->addChild(cardBtn);
+menu->addChild(makeBtn(card, this { onJoinRoom(); }, {s.width / 2, s.height * 0.72f}));
 }
 bool init() override {
 if (!CCLayer::init()) return false;
 auto s = CCDirector::sharedDirector()->getWinSize();
 auto bMenu = CCMenu::create(); bMenu->setPosition({0, 0});
-m_backBtn = CCMenuItemExt::createSpriteExtra(CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png"), this { onBack(); });
-m_backBtn->setPosition({25.f, s.height - 25.f}); bMenu->addChild(m_backBtn); this->addChild(bMenu, 30);
+m_backBtn = makeBtn(CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png"), this { onBack(); }, {25.f, s.height - 25.f});
+bMenu->addChild(m_backBtn); this->addChild(bMenu, 30);
 m_lobbyContainer = CCNode::create(); this->addChild(m_lobbyContainer, 1);
 if (auto bg = CCSprite::create(resolveModResource("MultiplayerBG.png").c_str())) {
 bg->setPosition(s / 2); bg->setScaleX(s.width / bg->getContentWidth()); bg->setScaleY(s.height / bg->getContentHeight()); m_lobbyContainer->addChild(bg, -1);
 }
 auto lMenu = CCMenu::create(); lMenu->setPosition({0, 0}); m_lobbyContainer->addChild(lMenu);
 if (auto pSpr = CCSprite::create(resolveModResource("Playbutton.png").c_str())) {
-pSpr->setScale(1.6f); auto pBtn = CCMenuItemExt::createSpriteExtra(pSpr, this { onPlay(); });
-pBtn->setPosition({s.width * 0.28f, s.height * 0.65f}); lMenu->addChild(pBtn);
+pSpr->setScale(1.6f); lMenu->addChild(makeBtn(pSpr, this { onPlay(); }, {s.width * 0.28f, s.height * 0.65f}));
 }
 if (auto cSpr = CCSprite::create(resolveModResource("Createbutton.png").c_str())) {
-cSpr->setScale(1.6f); auto cBtn = CCMenuItemExt::createSpriteExtra(cSpr, this { onCreate(); });
-cBtn->setPosition({s.width * 0.28f, s.height * 0.28f}); lMenu->addChild(cBtn);
+cSpr->setScale(1.6f); lMenu->addChild(makeBtn(cSpr, this { onCreate(); }, {s.width * 0.28f, s.height * 0.28f}));
 }
 m_roomsContainer = CCNode::create(); m_roomsContainer->setVisible(false); this->addChild(m_roomsContainer, 2);
 m_emptyContainer = CCNode::create(); m_emptyContainer->setVisible(false); this->addChild(m_emptyContainer, 3);
@@ -366,13 +392,14 @@ g_isMultiplayerMatch = false;
 auto btnSpr = CCSprite::create(resolveModResource("MainMenuButton.png").c_str());
 if (!btnSpr || btnSpr->getContentSize().width <= 2.f) { btnSpr = CCSprite::createWithSpriteFrameName("GJ_playBtn2_001.png"); btnSpr->setScale(0.45f); }
 else btnSpr->setScale(48.f / std::max(btnSpr->getContentWidth(), btnSpr->getContentHeight()));
-auto mpBtn = CCMenuItemExt::createSpriteExtra(btnSpr,  {
-FMODAudioEngine::sharedEngine()->playMusic(resolveModResource("MultiplayerMusic.mp3").c_str(), true, 0.5f, 0);
-auto scene = CCScene::create(); scene->addChild(VersusLayer::create());
-CCDirector::sharedDirector()->pushScene(CCTransitionFade::create(0.5f, scene));
-});
+auto mpBtn = CCMenuItemSpriteExtra::create(btnSpr, this, menu_selector(MyMenuLayer::onMultiplayerBtn));
 mpBtn->setID("multiplayer-button"_spr);
 if (auto bm = this->getChildByID("bottom-menu")) { bm->addChild(mpBtn); bm->updateLayout(); }
 return true;
+}
+void onMultiplayerBtn(CCObject*) {
+FMODAudioEngine::sharedEngine()->playMusic(resolveModResource("MultiplayerMusic.mp3").c_str(), true, 0.5f, 0);
+auto scene = CCScene::create(); scene->addChild(VersusLayer::create());
+CCDirector::sharedDirector()->pushScene(CCTransitionFade::create(0.5f, scene));
 }
 };
