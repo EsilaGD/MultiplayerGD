@@ -32,14 +32,13 @@ static CCLayer* createCleanStripedBG(CCSize s) {
 
 class $modify(MpPlayLayer, PlayLayer) {
     struct Fields {
-        struct Fields {
         SimplePlayer* remoteIcon = nullptr;
         CCMotionStreak* regularTrail = nullptr;
         HardStreak* waveTrail = nullptr;
         std::deque<GhostFrame> history;
         IconType lastMode = IconType::Cube;
         bool wasWave = false;
-    }; // <-- Make sure this closing }; is right here!
+    };
 
     IconType getCurrentMode(PlayerObject* p) {
         if (p->m_isShip) return IconType::Ship;
@@ -65,11 +64,10 @@ class $modify(MpPlayLayer, PlayLayer) {
         }
     }
 
-    bool init(GJGameLevel* lvl, bool useReplay, bool dontCreateObjects) {
-       bool init(GJGameLevel* lvl, bool dontCreateObjects) {
-    if (!PlayLayer::init(lvl, dontCreateObjects)) return false;
+    bool init(GJGameLevel* lvl, bool dontCreateObjects) {
+        if (!PlayLayer::init(lvl, dontCreateObjects)) return false;
+        if (!g_isMultiplayerMatch || !m_objectLayer) return true;
 
-    
         auto gm = GameManager::sharedState();
         auto c1 = gm->colorForIdx(gm->getPlayerColor2());
         auto c2 = gm->colorForIdx(gm->getPlayerColor());
@@ -190,7 +188,7 @@ protected:
         if (m_levelPage == 5) {
             auto soon = CCLabelBMFont::create("Coming soon...", "bigFont.fnt"); soon->setScale(0.8f); soon->setPosition({s.width / 2, 65.f}); m_levelPickerContainer->addChild(soon);
         }
-auto down = CCSprite::createWithSpriteFrameName("edit_downBtn_001.png"); down->setColor({120, 45, 0}); down->setScale(1.6f);
+        auto down = CCSprite::createWithSpriteFrameName("edit_downBtn_001.png"); down->setColor({120, 45, 0}); down->setScale(1.6f);
 auto nextBtn = CCMenuItemSpriteExtra::create(down, this, menu_selector(VersusLayer::onNextLevelPage));
 nextBtn->setPosition({s.width / 2, 28.f}); menu->addChild(nextBtn);
 }
