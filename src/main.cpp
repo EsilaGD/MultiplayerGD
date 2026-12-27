@@ -212,7 +212,7 @@ struct LayerRouter : public CCObject {
     VersusLayer* target = nullptr;
     void handle(CCObject* sender);
     static LayerRouter* create(VersusLayer* t) {
-auto r = new LayerRouter(); r->target = t; r->autorelease(); return r;
+        auto r = new LayerRouter(); r->target = t; r->autorelease(); return r;
 }
 };
 class VersusLayer : public CCLayer {
@@ -397,21 +397,26 @@ void keyBackClicked() override { onBack(); }
 static VersusLayer* create() { auto r = new VersusLayer(); if (r && r->init()) { r->autorelease(); return r; } delete r; return nullptr; }
 };
 void LayerRouter::handle(CCObject* sender) { if (target && sender) target->onAction(sender->getTag()); }
-class $modify(MyMenuLayer, MenuLayer) {
-bool init() override {
-if (!MenuLayer::init()) return false;
-g_isMultiplayerMatch = false;
-auto btnSpr = CCSprite::create(resolveModResource("MainMenuButton.png").c_str());
-if (!btnSpr || btnSpr->getContentSize().width <= 2.f) { btnSpr = CCSprite::createWithSpriteFrameName("GJ_playBtn2_001.png"); btnSpr->setScale(0.45f); }
-else btnSpr->setScale(48.f / std::max(btnSpr->getContentWidth(), btnSpr->getContentHeight()));
-auto mpBtn = CCMenuItemSpriteExtra::create(btnSpr, this, menu_selector(MyMenuLayer::onMultiplayerBtn));
-mpBtn->setID("multiplayer-button"_spr);
-if (auto bm = this->getChildByID("bottom-menu")) { bm->addChild(mpBtn); bm->updateLayout(); }
-return true;
-}
-void onMultiplayerBtn(CCObject*) {
+struct MenuBtnHandler : public CCObject {
+void onOpen(CCObject*) {
 FMODAudioEngine::sharedEngine()->playMusic(resolveModResource("MultiplayerMusic.mp3").c_str(), true, 0.5f, 0);
 auto scene = CCScene::create(); scene->addChild(VersusLayer::create());
 CCDirector::sharedDirector()->pushScene(CCTransitionFade::create(0.5f, scene));
+}
+static MenuBtnHandler* create() { auto r = new MenuBtnHandler(); r->autorelease(); return r; }
+};
+class $modify(MyMenuLayer, MenuLayer) {
+struct Fields { Ref handler; };
+bool init() override {
+if (!MenuLayer::init()) return false;
+g_isMultiplayerMatch = false;
+m_fields->handler = MenuBtnHandler::create();
+auto btnSpr = CCSprite::create(resolveModResource("MainMenuButton.png").c_str());
+if (!btnSpr || btnSpr->getContentSize().width <= 2.f) { btnSpr = CCSprite::createWithSpriteFrameName("GJ_playBtn2_001.png"); btnSpr->setScale(0.45f); }
+else btnSpr->setScale(48.f / (std::max)(btnSpr->getContentWidth(), btnSpr->getContentHeight()));
+auto mpBtn = CCMenuItemSpriteExtra::create(btnSpr, m_fields->handler, menu_selector(MenuBtnHandler::onOpen));
+mpBtn->setID("multiplayer-button"_spr);
+if (auto bm = this->getChildByID("bottom-menu")) { bm->addChild(mpBtn); bm->updateLayout(); }
+return true;
 }
 };
