@@ -12,3 +12,7 @@ maximal 100 player
 
 # How I was created?
 I used AI to create successfully coding
+
+# Special thanks
+
+- Bloxdcatgd21 for helped: |found bug| in group: christmas
