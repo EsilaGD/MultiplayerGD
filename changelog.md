@@ -1,2 +1,2 @@
-# v1.10
+# v1.0.0
 Thanks for using mod :)
