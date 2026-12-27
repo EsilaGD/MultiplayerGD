@@ -32,13 +32,14 @@ static CCLayer* createCleanStripedBG(CCSize s) {
 
 class $modify(MpPlayLayer, PlayLayer) {
     struct Fields {
+        struct Fields {
         SimplePlayer* remoteIcon = nullptr;
         CCMotionStreak* regularTrail = nullptr;
         HardStreak* waveTrail = nullptr;
         std::deque<GhostFrame> history;
         IconType lastMode = IconType::Cube;
         bool wasWave = false;
-    };
+    }; // <-- Make sure this closing }; is right here!
 
     IconType getCurrentMode(PlayerObject* p) {
         if (p->m_isShip) return IconType::Ship;
