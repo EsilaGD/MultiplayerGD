@@ -45,9 +45,10 @@ struct LeaderboardEntry {
     float finishTime = 999999.f;
 };
 
-using LeaderboardList = std::vector<LeaderboardEntry>;
+using LevelList = std::vector<MainLevelInfo>;
 using PlayerStateList = std::vector<RemotePlayerState>;
 using VisualMap = std::unordered_map<std::string, RemotePlayerVisual>;
+using LeaderboardList = std::vector<LeaderboardEntry>;
 using WebTaskHolder = async::TaskHolder<web::WebResponse>;
 
 static bool g_isMultiplayerMatch = false;
@@ -136,7 +137,7 @@ public:
         CCDirector::sharedDirector()->popSceneWithTransition(0.5f, PopTransition::kPopTransitionFade);
     }
 
-    bool initWithEntries(const std::vector<LeaderboardEntry>& entries, PlayLayer* pl, bool lostByTimeout) {
+    bool initWithEntries(const LeaderboardList& entries, PlayLayer* pl, bool lostByTimeout) {
         if (!CCLayerColor::initWithColor({0, 0, 0, 200})) return false;
         m_playLayer = pl;
         this->setTouchEnabled(true);
@@ -145,7 +146,6 @@ public:
         CCSize boxSize = {440.f, 260.f};
         CCPoint center = s / 2.f;
 
-        // Outer green/cyan border matching your GG mockup
         auto outerGreen = CCLayerColor::create({120, 220, 40, 255}, boxSize.width + 12.f, boxSize.height + 12.f);
         outerGreen->setPosition({center.x - (boxSize.width + 12.f) / 2.f, center.y - (boxSize.height + 12.f) / 2.f});
         this->addChild(outerGreen, 1);
@@ -154,7 +154,6 @@ public:
         innerBlack->setPosition({center.x - boxSize.width / 2.f, center.y - boxSize.height / 2.f});
         this->addChild(innerBlack, 2);
 
-        // Corner cyan accents
         float cornerSz = 16.f;
         CCPoint corners[4] = {
             {center.x - boxSize.width / 2.f - 6.f, center.y + boxSize.height / 2.f - cornerSz + 6.f},
@@ -168,7 +167,6 @@ public:
             this->addChild(cBox, 3);
         }
 
-        // GG / TIME OUT Title
         auto ggLabel = CCLabelBMFont::create(lostByTimeout ? "TIME OUT!" : "GG", "bigFont.fnt");
         ggLabel->setScale(lostByTimeout ? 0.9f : 1.35f);
         ggLabel->setColor(lostByTimeout ? ccColor3B{255, 70, 70} : ccColor3B{140, 255, 60});
@@ -177,9 +175,9 @@ public:
 
         auto gm = GameManager::sharedState();
         ccColor3B trophyColors[3] = {
-            {255, 210, 40},  // Gold
-            {210, 220, 230}, // Silver
-            {215, 130, 60}   // Bronze
+            {255, 210, 40},
+            {210, 220, 230},
+            {215, 130, 60}
         };
 
         int maxRows = std::min(3, (int)entries.size());
@@ -187,7 +185,6 @@ public:
             float rowY = center.y + 42.f - i * 54.f;
             const auto& entry = entries[i];
 
-            // Trophy sprite
             auto trophy = CCSprite::createWithSpriteFrameName("rankIcon_top10_001.png");
             if (!trophy) trophy = CCSprite::createWithSpriteFrameName("GJ_starsIcon_001.png");
             if (trophy) {
@@ -197,7 +194,6 @@ public:
                 this->addChild(trophy, 4);
             }
 
-            // Player icon
             auto icon = SimplePlayer::create(entry.cubeId);
             icon->setColor(gm->colorForIdx(entry.color1));
             icon->setSecondColor(gm->colorForIdx(entry.color2));
@@ -205,14 +201,12 @@ public:
             icon->setPosition({center.x - 118.f, rowY});
             this->addChild(icon, 4);
 
-            // Player name
             auto nameLbl = CCLabelBMFont::create(entry.name.c_str(), "bigFont.fnt");
             nameLbl->setScale(0.52f);
             nameLbl->setAnchorPoint({0.f, 0.5f});
             nameLbl->setPosition({center.x - 88.f, rowY});
             this->addChild(nameLbl, 4);
 
-            // Time or DNF
             std::string timeStr = entry.finished ? formatMatchTime(entry.finishTime) : "DNF";
             auto timeLbl = CCLabelBMFont::create(timeStr.c_str(), "bigFont.fnt");
             timeLbl->setScale(0.52f);
@@ -222,14 +216,12 @@ public:
             this->addChild(timeLbl, 4);
         }
 
-        // Bottom Replay & List/Exit buttons
         auto menu = CCMenu::create();
         menu->setPosition({0.f, 0.f});
         this->addChild(menu, 5);
 
         auto replaySpr = CCSprite::createWithSpriteFrameName("GJ_replayBtn_001.png");
-        LeaderboardList board;
-
+        if (replaySpr) {
             replaySpr->setScale(0.8f);
             auto replayBtn = CCMenuItemSpriteExtra::create(replaySpr, this, menu_selector(GGPodiumLayer::onReplay));
             replayBtn->setPosition({center.x - 95.f, center.y - boxSize.height / 2.f - 4.f});
@@ -247,7 +239,7 @@ public:
         return true;
     }
 
-    static GGPodiumLayer* create(const std::vector<LeaderboardEntry>& entries, PlayLayer* pl, bool lostByTimeout) {
+    static GGPodiumLayer* create(const LeaderboardList& entries, PlayLayer* pl, bool lostByTimeout) {
         auto r = new GGPodiumLayer();
         if (r && r->initWithEntries(entries, pl, lostByTimeout)) {
             r->autorelease();
@@ -270,16 +262,18 @@ class $modify(MpPlayLayer, PlayLayer) {
         bool matchEnded = false;
         float countdownTime = 0.f;
         float elapsedMatchTime = 0.f;
-        float remainingMatchTime = 600.f; // 10 minutes = 600 seconds
+        float remainingMatchTime = 600.f;
         float syncTimer = 0.f;
         WebTaskHolder syncListener;
     };
 
     bool init(GJGameLevel* lvl, bool dontCreateObjects) {
-if (!PlayLayer::init(lvl, dontCreateObjects)) return false;
-if (!g_isMultiplayerMatch) return true;
-auto s = CCDirector::sharedDirector()->getWinSize();
-m_fields->hudLabel = CCLabelBMFont::create("WAITING FOR OTHER PLAYER...", "bigFont.fnt");
+        if (!PlayLayer::init(lvl, dontCreateObjects)) return false;
+        if (!g_isMultiplayerMatch) return true;
+
+        auto s = CCDirector::sharedDirector()->getWinSize();
+
+        m_fields->hudLabel = CCLabelBMFont::create("WAITING FOR OTHER PLAYER...", "bigFont.fnt");
 m_fields->hudLabel->setScale(0.6f);
 m_fields->hudLabel->setPosition({s.width / 2.f, s.height / 2.f + 40.f});
 this->addChild(m_fields->hudLabel, 100);
@@ -295,7 +289,7 @@ m_fields->matchEnded = true;
 FMODAudioEngine::sharedEngine()->pauseAllMusic(true);
 auto gm = GameManager::sharedState();
 std::string myName = gm->m_playerName.empty() ? "Player" : std::string(gm->m_playerName);
-std::vector board;
+LeaderboardList board;
 LeaderboardEntry me;
 me.name = myName;
 me.cubeId = gm->getPlayerFrame();
@@ -425,7 +419,6 @@ PlayLayer::postUpdate(dt);
 return;
 }
 if (m_fields->matchEnded) return;
-// Freeze gameplay & music while waiting for player 2 or counting down 3-2-1
 if (!m_fields->matchStarted) {
 FMODAudioEngine::sharedEngine()->pauseAllMusic(true);
 if (m_player1) {
@@ -454,7 +447,6 @@ this->syncWithServer();
 }
 return;
 }
-// 10-minute match timer countdown
 if (!m_fields->localFinished) {
 m_fields->elapsedMatchTime += dt;
 m_fields->remainingMatchTime -= dt;
