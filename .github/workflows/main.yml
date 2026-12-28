@@ -1,34 +1,26 @@
-name: Build Geode Mod
+name: Build Mod for iOS
 
 on:
-  push:
-    branches: [ main, master ]
   workflow_dispatch:
-
-permissions:
-  contents: write
+  push:
+    branches:
+      - "**"
 
 jobs:
   build:
-    name: Build iOS Mod
-    runs-on: macos-15-intel
+    name: Build iOS
+    runs-on: macos-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - uses: actions/checkout@v7
 
-      - name: Build Geode Mod
+      - name: Build the mod
         id: build
         uses: geode-sdk/build-geode-mod@main
         with:
           target: iOS
 
-      - name: Upload to Release
-        uses: softprops/action-gh-release@v2
+      - name: Upload mod artifact
+        uses: actions/upload-artifact@v7
         with:
-          tag_name: latest
-          name: Latest Build
-          files: |
-            ${{ steps.build.outputs.build-output }}/*.geode
-            build/*.geode
+          name: iOS-Mod
+          path: ${{ steps.build.outputs.build-output }}
