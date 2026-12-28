@@ -664,8 +664,9 @@ return r;
 };
 class $modify(MyMenuLayer, MenuLayer) {
 struct Fields {
-Ref handler;
+MenuBtnHandler* handler = nullptr;
 };
+
 bool init() override {
 if (!MenuLayer::init()) return false;
 g_isMultiplayerMatch = false;
