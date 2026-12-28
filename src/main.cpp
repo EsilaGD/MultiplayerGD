@@ -256,6 +256,7 @@ class $modify(MpPlayLayer, PlayLayer) {
         PlayerStateList latestPlayers;
         CCLabelBMFont* hudLabel = nullptr;
         CCLabelBMFont* timerLabel = nullptr;
+        std::string joinedPlayerName = "";
         bool matchStarted = false;
         bool countdownActive = false;
         bool localFinished = false;
@@ -273,15 +274,32 @@ class $modify(MpPlayLayer, PlayLayer) {
 
         auto s = CCDirector::sharedDirector()->getWinSize();
 
-        m_fields->hudLabel = CCLabelBMFont::create("WAITING FOR OTHER PLAYER...", "bigFont.fnt");
-m_fields->hudLabel->setScale(0.6f);
-m_fields->hudLabel->setPosition({s.width / 2.f, s.height / 2.f + 40.f});
+m_fields->hudLabel = CCLabelBMFont::create("WAITING FOR OTHER PLAYER...", "bigFont.fnt");
+m_fields->hudLabel->setScale(0.55f);
+m_fields->hudLabel->setPosition({s.width / 2.f, s.height / 2.f + 45.f});
 this->addChild(m_fields->hudLabel, 100);
 m_fields->timerLabel = CCLabelBMFont::create("10:00", "bigFont.fnt");
 m_fields->timerLabel->setScale(0.55f);
 m_fields->timerLabel->setPosition({s.width / 2.f, s.height - 18.f});
 this->addChild(m_fields->timerLabel, 100);
+// Immediately sync once on join so the server registers this player right away
+this->syncWithServer();
 return true;
+}
+void startGame() {
+PlayLayer::startGame();
+if (g_isMultiplayerMatch && !m_fields->matchStarted) {
+FMODAudioEngine::sharedEngine()->pauseAllMusic(true);
+if (m_player1) {
+m_player1->setPosition({0.f, m_player1->getPositionY()});
+}
+}
+}
+void onEnterTransitionDidFinish() {
+PlayLayer::onEnterTransitionDidFinish();
+if (g_isMultiplayerMatch && !m_fields->matchStarted) {
+FMODAudioEngine::sharedEngine()->pauseAllMusic(true);
+}
 }
 void openPodium(bool lostByTimeout) {
 if (m_fields->matchEnded) return;
@@ -326,7 +344,7 @@ m_fields->localFinished = true;
 FMODAudioEngine::sharedEngine()->pauseAllMusic(true);
 if (m_fields->hudLabel) {
 m_fields->hudLabel->setString("WAITING FOR OTHER PLAYER TO FINISH...");
-m_fields->hudLabel->setScale(0.52f);
+m_fields->hudLabel->setScale(0.5f);
 m_fields->hudLabel->setVisible(true);
 }
 this->syncWithServer();
@@ -393,7 +411,9 @@ st.color2 = (int)p["color2"].asInt().unwrapOr(3);
 if (!st.finished) allOthersFinished = false;
 m_fields->latestPlayers.push_back(st);
 }
+// Trigger "PLAYER JOINED!" -> "3... 2... 1... GO!" only when a REAL other player joins
 if (!m_fields->latestPlayers.empty() && !m_fields->matchStarted && !m_fields->countdownActive) {
+m_fields->joinedPlayerName = m_fields->latestPlayers[0].name;
 m_fields->countdownActive = true;
 m_fields->countdownTime = 0.f;
 }
@@ -402,6 +422,61 @@ this->openPodium(false);
 }
 }
 );
+}
+void renderRemotePlayers() {
+if (!m_objectLayer) return;
+auto gm = GameManager::sharedState();
+for (const auto& st : m_fields->latestPlayers) {
+auto& vis = m_fields->visuals[st.id];
+auto c1 = gm->colorForIdx(st.color1);
+auto c2 = gm->colorForIdx(st.color2);
+if (!vis.icon) {
+vis.icon = SimplePlayer::create(st.cubeId);
+vis.icon->setOpacity(195);
+m_objectLayer->addChild(vis.icon, 50);
+vis.nameTag = CCLabelBMFont::create(st.name.c_str(), "chatFont.fnt");
+vis.nameTag->setScale(0.65f);
+m_objectLayer->addChild(vis.nameTag, 51);
+// Regular gamemode trail
+vis.regularTrail = CCMotionStreak::create(0.32f, 3.f, 10.f, c1, "streak_01_001.png");
+vis.regularTrail->setBlendFunc({GL_SRC_ALPHA, GL_ONE});
+m_objectLayer->addChild(vis.regularTrail, 49);
+// Wave trail
+vis.waveTrail = HardStreak::create();
+vis.waveTrail->setColor(c1);
+vis.waveTrail->m_pulseSize = 2.0f;
+m_objectLayer->addChild(vis.waveTrail, 49);
+}
+if (st.gamemode != vis.lastMode) {
+vis.lastMode = st.gamemode;
+vis.icon->updatePlayerFrame(frameForRemoteMode(st), modeToIconType(st.gamemode));
+vis.icon->setColor(c1);
+vis.icon->setSecondColor(c2);
+vis.icon->setGlowOutline(c2);
+}
+CCPoint pos = {st.x, st.y};
+vis.icon->setPosition(pos);
+vis.icon->setRotation(st.rot);
+vis.icon->setFlipY(st.flipped);
+vis.nameTag->setPosition({st.x, st.y + 24.f});
+bool isWave = (st.gamemode == 4);
+if (isWave) {
+if (!vis.wasWave) {
+vis.waveTrail->resumeStroke();
+}
+vis.waveTrail->addPoint(pos);
+if (vis.regularTrail) vis.regularTrail->setVisible(false);
+} else {
+if (vis.wasWave) {
+vis.waveTrail->stopStroke();
+}
+if (vis.regularTrail) {
+vis.regularTrail->setVisible(true);
+vis.regularTrail->setPosition(pos);
+}
+}
+vis.wasWave = isWave;
+}
 }
 void update(float dt) {
 if (g_isMultiplayerMatch && (!m_fields->matchStarted || m_fields->localFinished || m_fields->matchEnded)) {
@@ -419,23 +494,31 @@ PlayLayer::postUpdate(dt);
 return;
 }
 if (m_fields->matchEnded) return;
+// Keep game completely paused while waiting for real player or running "PLAYER JOINED! -> 3... 2... 1... GO!"
 if (!m_fields->matchStarted) {
 FMODAudioEngine::sharedEngine()->pauseAllMusic(true);
 if (m_player1) {
 m_player1->setPosition({0.f, m_player1->getPositionY()});
+m_player1->m_yVelocity = 0.0;
 }
 if (m_fields->countdownActive && m_fields->hudLabel) {
 m_fields->countdownTime += dt;
 float t = m_fields->countdownTime;
-if (t < 1.0f) {
-m_fields->hudLabel->setString("3");
+if (t < 1.2f) {
+m_fields->hudLabel->setString(fmt::format("{} JOINED!", m_fields->joinedPlayerName).c_str());
+m_fields->hudLabel->setColor({100, 255, 100});
+m_fields->hudLabel->setScale(0.65f);
+} else if (t < 2.2f) {
+m_fields->hudLabel->setString("3...");
+m_fields->hudLabel->setColor({255, 255, 255});
 m_fields->hudLabel->setScale(1.0f);
-} else if (t < 2.0f) {
-m_fields->hudLabel->setString("2");
-} else if (t < 3.0f) {
-m_fields->hudLabel->setString("1");
+} else if (t < 3.2f) {
+m_fields->hudLabel->setString("2...");
+} else if (t < 4.2f) {
+m_fields->hudLabel->setString("1...");
 } else {
 m_fields->hudLabel->setString("GO!");
+m_fields->hudLabel->setColor({100, 255, 100});
 m_fields->matchStarted = true;
 FMODAudioEngine::sharedEngine()->resumeAllMusic();
 }
@@ -445,8 +528,10 @@ if (m_fields->syncTimer >= 0.05f) {
 m_fields->syncTimer = 0.f;
 this->syncWithServer();
 }
+this->renderRemotePlayers();
 return;
 }
+// 10-minute match timer countdown
 if (!m_fields->localFinished) {
 m_fields->elapsedMatchTime += dt;
 m_fields->remainingMatchTime -= dt;
@@ -469,7 +554,7 @@ PlayLayer::postUpdate(dt);
 }
 if (!m_fields->localFinished && m_fields->hudLabel && m_fields->hudLabel->isVisible()) {
 m_fields->countdownTime += dt;
-if (m_fields->countdownTime >= 3.8f) {
+if (m_fields->countdownTime >= 5.0f) {
 m_fields->hudLabel->setVisible(false);
 m_fields->countdownActive = false;
 }
@@ -479,47 +564,7 @@ if (m_fields->syncTimer >= 0.05f) {
 m_fields->syncTimer = 0.f;
 this->syncWithServer();
 }
-if (!m_objectLayer) return;
-auto gm = GameManager::sharedState();
-for (const auto& st : m_fields->latestPlayers) {
-auto& vis = m_fields->visuals[st.id];
-auto c1 = gm->colorForIdx(st.color1);
-auto c2 = gm->colorForIdx(st.color2);
-if (!vis.icon) {
-vis.icon = SimplePlayer::create(st.cubeId);
-vis.icon->setOpacity(180);
-m_objectLayer->addChild(vis.icon, 50);
-vis.nameTag = CCLabelBMFont::create(st.name.c_str(), "chatFont.fnt");
-vis.nameTag->setScale(0.65f);
-m_objectLayer->addChild(vis.nameTag, 51);
-vis.regularTrail = CCMotionStreak::create(0.3f, 3.f, 10.f, c1, "streak_01_001.png");
-m_objectLayer->addChild(vis.regularTrail, 49);
-vis.waveTrail = HardStreak::create();
-vis.waveTrail->setColor(c1);
-m_objectLayer->addChild(vis.waveTrail, 49);
-}
-if (st.gamemode != vis.lastMode) {
-vis.lastMode = st.gamemode;
-vis.icon->updatePlayerFrame(frameForRemoteMode(st), modeToIconType(st.gamemode));
-vis.icon->setColor(c1);
-vis.icon->setSecondColor(c2);
-vis.icon->setGlowOutline(c2);
-}
-CCPoint pos = {st.x, st.y};
-vis.icon->setPosition(pos);
-vis.icon->setRotation(st.rot);
-vis.icon->setFlipY(st.flipped);
-vis.nameTag->setPosition({st.x, st.y + 24.f});
-if (vis.regularTrail) vis.regularTrail->setPosition(pos);
-bool isWave = (st.gamemode == 4);
-if (isWave) {
-if (!vis.wasWave) vis.waveTrail->resumeStroke();
-vis.waveTrail->addPoint(pos);
-} else if (vis.wasWave) {
-vis.waveTrail->stopStroke();
-}
-vis.wasWave = isWave;
-}
+this->renderRemotePlayers();
 }
 void resetLevel() {
 PlayLayer::resetLevel();
