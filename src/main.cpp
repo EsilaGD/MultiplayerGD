@@ -36,7 +36,7 @@ struct RemotePlayerVisual {
 using LevelList = std::vector<MainLevelInfo>;
 using PlayerStateList = std::vector<RemotePlayerState>;
 using VisualMap = std::unordered_map<std::string, RemotePlayerVisual>;
-using WebTaskHolder = EventListener<web::WebTask>;
+using WebTaskHolder = async::TaskHolder<web::WebResponse>;
 
 static bool g_isMultiplayerMatch = false;
 static std::string g_activeRoomId = "";
@@ -44,7 +44,7 @@ static std::string g_serverUrl = "http://localhost:3000";
 
 static std::string resolveModResource(const std::string& f) {
     auto p = Mod::get()->getResourcesDir() / f;
-    return std::filesystem::exists(p) ? p.string() : f;
+    return p.exists() ? fmt::format("{}", p) : f;
 }
 
 static CCLayer* createCleanStripedBG(CCSize s) {
@@ -111,8 +111,8 @@ class $modify(MpPlayLayer, PlayLayer) {
         WebTaskHolder syncListener;
     };
 
-    bool init(GJGameLevel* lvl, bool useReplay, bool dontCreateObjects) {
-        if (!PlayLayer::init(lvl, useReplay, dontCreateObjects)) return false;
+    bool init(GJGameLevel* lvl, bool dontCreateObjects) {
+        if (!PlayLayer::init(lvl, dontCreateObjects)) return false;
         if (!g_isMultiplayerMatch) return true;
 
         auto s = CCDirector::sharedDirector()->getWinSize();
@@ -120,17 +120,44 @@ class $modify(MpPlayLayer, PlayLayer) {
         m_fields->hudLabel->setScale(0.6f);
         m_fields->hudLabel->setPosition({s.width / 2.f, s.height / 2.f + 40.f});
         this->addChild(m_fields->hudLabel, 100);
+        return true;
+    }
 
-        m_fields->syncListener.bind([this](web::WebTask::Event* e) {
-            if (auto res = e->getValue()) {
-                if (!res->ok()) return;
-                auto jsonRes = res->json();
+    void syncWithServer() {
+        if (!m_player1 || g_activeRoomId.empty()) return;
+        auto gm = GameManager::sharedState();
+        std::string myName = gm->m_playerName.empty() ? "Player" : std::string(gm->m_playerName);
+
+        matjson::Value body = matjson::Value::object();
+        body["roomId"] = g_activeRoomId;
+        body["name"] = myName;
+        body["x"] = m_player1->getPositionX();
+        body["y"] = m_player1->getPositionY();
+        body["rot"] = m_player1->getRotation();
+        body["flipped"] = m_player1->m_isUpsideDown;
+        body["gamemode"] = getLocalGamemode(m_player1);
+        body["cubeId"] = gm->getPlayerFrame();
+        body["shipId"] = gm->getPlayerShip();
+        body["ballId"] = gm->getPlayerBall();
+        body["ufoId"] = gm->getPlayerBird();
+        body["waveId"] = gm->getPlayerDart();
+        body["robotId"] = gm->getPlayerRobot();
+        body["spiderId"] = gm->getPlayerSpider();
+        body["swingId"] = gm->getPlayerSwing();
+        body["color1"] = gm->getPlayerColor();
+        body["color2"] = gm->getPlayerColor2();
+
+        auto req = web::WebRequest();
+        req.bodyJSON(body);
+
+        m_fields->syncListener.spawn(
+            req.post(fmt::format("{}/sync", g_serverUrl)),
+            [this, myName](web::WebResponse res) {
+                if (!res.ok()) return;
+                auto jsonRes = res.json();
                 if (!jsonRes.isOk()) return;
                 auto json = jsonRes.unwrap();
                 if (!json.contains("players") || !json["players"].isArray()) return;
-
-                auto gm = GameManager::sharedState();
-                std::string myName = gm->m_playerName.empty() ? "Player" : std::string(gm->m_playerName);
 
                 m_fields->latestPlayers.clear();
                 for (auto& p : json["players"].asArray().unwrap()) {
@@ -163,38 +190,7 @@ class $modify(MpPlayLayer, PlayLayer) {
                     m_fields->countdownTime = 0.f;
                 }
             }
-        });
-
-        return true;
-    }
-
-    void syncWithServer() {
-        if (!m_player1 || g_activeRoomId.empty()) return;
-        auto gm = GameManager::sharedState();
-        std::string myName = gm->m_playerName.empty() ? "Player" : std::string(gm->m_playerName);
-
-        matjson::Value body = matjson::Value::object();
-        body["roomId"] = g_activeRoomId;
-        body["name"] = myName;
-        body["x"] = m_player1->getPositionX();
-        body["y"] = m_player1->getPositionY();
-        body["rot"] = m_player1->getRotation();
-        body["flipped"] = m_player1->m_isUpsideDown;
-        body["gamemode"] = getLocalGamemode(m_player1);
-        body["cubeId"] = gm->getPlayerFrame();
-        body["shipId"] = gm->getPlayerShip();
-        body["ballId"] = gm->getPlayerBall();
-        body["ufoId"] = gm->getPlayerBird();
-        body["waveId"] = gm->getPlayerDart();
-        body["robotId"] = gm->getPlayerRobot();
-        body["spiderId"] = gm->getPlayerSpider();
-        body["swingId"] = gm->getPlayerSwing();
-        body["color1"] = gm->getPlayerColor();
-        body["color2"] = gm->getPlayerColor2();
-
-        auto req = web::WebRequest();
-        req.bodyJSON(body);
-        m_fields->syncListener.setFilter(req.post(fmt::format("{}/sync", g_serverUrl)));
+        );
     }
 
     void postUpdate(float dt) {
@@ -255,13 +251,14 @@ class $modify(MpPlayLayer, PlayLayer) {
             if (st.gamemode != vis.lastMode) {
                 vis.lastMode = st.gamemode;
                 vis.icon->updatePlayerFrame(frameForRemoteMode(st), modeToIconType(st.gamemode));
-vis.icon->setColor(c1);
-vis.icon->setSecondColor(c2);
-vis.icon->setGlowOutline(c2);
-}
-CCPoint pos = {st.x, st.y};
-vis.icon->setPosition(pos);
-vis.icon->setRotation(st.rot);
+                vis.icon->setColor(c1);
+                vis.icon->setSecondColor(c2);
+                vis.icon->setGlowOutline(c2);
+            }
+
+            CCPoint pos = {st.x, st.y};
+            vis.icon->setPosition(pos);
+            vis.icon->setRotation(st.rot);
 vis.icon->setFlipY(st.flipped);
 vis.nameTag->setPosition({st.x, st.y + 24.f});
 if (vis.regularTrail) vis.regularTrail->setPosition(pos);
@@ -593,7 +590,7 @@ break;
 case 8: {
 g_isMultiplayerMatch = true;
 auto lvl = GameLevelManager::sharedState()->getMainLevel(m_selectedLevelID, false);
-CCDirector::sharedDirector()->pushScene(CCTransitionFade::create(0.5f, PlayLayer::scene(lvl, false, false)));
+CCDirector::sharedDirector()->pushScene(CCTransitionFade::create(0.5f, PlayLayer::scene(lvl, false)));
 break;
 }
 case 9:
