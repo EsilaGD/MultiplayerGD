@@ -25,8 +25,10 @@ jobs:
           target: iOS
 
       - name: Upload to Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create latest --title "Latest Build" --notes "Automated iOS build" || true
-          gh release upload latest build/*.geode --clobber
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest Build
+          files: |
+            ${{ steps.build.outputs.build-output }}/*.geode
+            build/*.geode
