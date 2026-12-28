@@ -386,7 +386,6 @@ m_levelPickerContainer->addChild(menu);
 for (int i = 0; i < 4; i++) {
 int idx = m_levelPage * 4 + i;
 if (idx >= (int)m_mainLevels.size()) break;
-
 auto lbl = CCLabelBMFont::create(m_mainLevels[idx].name.c_str(), "bigFont.fnt");
 lbl->setScale(0.65f);
 auto btn = makeBtn(lbl, 100 + m_mainLevels[idx].id, {45.f, s.height - 55.f - i * 52.f});
