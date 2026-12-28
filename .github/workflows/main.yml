@@ -16,7 +16,7 @@ jobs:
           os: windows-latest
 
         - name: iOS
-          os: macos-14
+          os: macos-26
           target: iOS
 
         - name: Android32
