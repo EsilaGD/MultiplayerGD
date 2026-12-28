@@ -41,7 +41,12 @@ jobs:
         with:
           combine: true
           target: ${{ matrix.config.target }}
-  
+
+  package:
+    name: Package builds
+    runs-on: ubuntu-latest
+    needs: ['build']
+
     steps:
       - uses: geode-sdk/build-geode-mod/combine@main
         id: build
