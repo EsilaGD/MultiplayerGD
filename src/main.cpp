@@ -7,6 +7,7 @@
 #include <vector>
 #include <string>
 #include <algorithm>
+#include <cmath>
 
 using namespace geode::prelude;
 
@@ -19,6 +20,8 @@ struct RemotePlayerState {
     std::string id, name;
     float x = 0.f, y = 0.f, rot = 0.f;
     bool flipped = false;
+    bool finished = false;
+    float finishTime = 0.f;
     int gamemode = 0;
     int cubeId = 1, shipId = 1, ballId = 1, ufoId = 1, waveId = 1, robotId = 1, spiderId = 1, swingId = 1;
     int color1 = 0, color2 = 3;
@@ -33,6 +36,15 @@ struct RemotePlayerVisual {
     bool wasWave = false;
 };
 
+struct LeaderboardEntry {
+    std::string name;
+    int cubeId = 1;
+    int color1 = 0;
+    int color2 = 3;
+    bool finished = false;
+    float finishTime = 999999.f;
+};
+
 using LevelList = std::vector<MainLevelInfo>;
 using PlayerStateList = std::vector<RemotePlayerState>;
 using VisualMap = std::unordered_map<std::string, RemotePlayerVisual>;
@@ -45,6 +57,15 @@ static std::string g_serverUrl = "http://localhost:3000";
 static std::string resolveModResource(const std::string& f) {
     auto p = Mod::get()->getResourcesDir() / f;
     return p.exists() ? fmt::format("{}", p) : f;
+}
+
+static std::string formatMatchTime(float seconds) {
+    if (seconds < 0.f) seconds = 0.f;
+    int totalCentis = (int)std::round(seconds * 100.f);
+    int mins = totalCentis / 6000;
+    int secs = (totalCentis / 100) % 60;
+    int centis = totalCentis % 100;
+    return fmt::format("{:02}:{:02}:{:02}", mins, secs, centis);
 }
 
 static CCLayer* createCleanStripedBG(CCSize s) {
@@ -99,166 +120,401 @@ static int frameForRemoteMode(const RemotePlayerState& st) {
     }
 }
 
+class GGPodiumLayer : public CCLayerColor {
+public:
+    PlayLayer* m_playLayer = nullptr;
+
+    void onReplay(CCObject*) {
+        if (m_playLayer) {
+            m_playLayer->resetLevel();
+        }
+        this->removeFromParentAndCleanup(true);
+    }
+
+    void onExitMatch(CCObject*) {
+        g_isMultiplayerMatch = false;
+        CCDirector::sharedDirector()->popSceneWithTransition(0.5f, PopTransition::kPopTransitionFade);
+    }
+
+    bool initWithEntries(const std::vector<LeaderboardEntry>& entries, PlayLayer* pl, bool lostByTimeout) {
+        if (!CCLayerColor::initWithColor({0, 0, 0, 200})) return false;
+        m_playLayer = pl;
+        this->setTouchEnabled(true);
+
+        auto s = CCDirector::sharedDirector()->getWinSize();
+        CCSize boxSize = {440.f, 260.f};
+        CCPoint center = s / 2.f;
+
+        // Outer green/cyan border matching your GG mockup
+        auto outerGreen = CCLayerColor::create({120, 220, 40, 255}, boxSize.width + 12.f, boxSize.height + 12.f);
+        outerGreen->setPosition({center.x - (boxSize.width + 12.f) / 2.f, center.y - (boxSize.height + 12.f) / 2.f});
+        this->addChild(outerGreen, 1);
+
+        auto innerBlack = CCLayerColor::create({10, 10, 12, 255}, boxSize.width, boxSize.height);
+        innerBlack->setPosition({center.x - boxSize.width / 2.f, center.y - boxSize.height / 2.f});
+        this->addChild(innerBlack, 2);
+
+        // Corner cyan accents
+        float cornerSz = 16.f;
+        CCPoint corners[4] = {
+            {center.x - boxSize.width / 2.f - 6.f, center.y + boxSize.height / 2.f - cornerSz + 6.f},
+            {center.x + boxSize.width / 2.f - cornerSz + 6.f, center.y + boxSize.height / 2.f - cornerSz + 6.f},
+            {center.x - boxSize.width / 2.f - 6.f, center.y - boxSize.height / 2.f - 6.f},
+            {center.x + boxSize.width / 2.f - cornerSz + 6.f, center.y - boxSize.height / 2.f - 6.f}
+        };
+        for (int i = 0; i < 4; i++) {
+            auto cBox = CCLayerColor::create({0, 230, 230, 255}, cornerSz, cornerSz);
+            cBox->setPosition(corners[i]);
+            this->addChild(cBox, 3);
+        }
+
+        // GG / TIME OUT Title
+        auto ggLabel = CCLabelBMFont::create(lostByTimeout ? "TIME OUT!" : "GG", "bigFont.fnt");
+        ggLabel->setScale(lostByTimeout ? 0.9f : 1.35f);
+        ggLabel->setColor(lostByTimeout ? ccColor3B{255, 70, 70} : ccColor3B{140, 255, 60});
+        ggLabel->setPosition({center.x, center.y + boxSize.height / 2.f - 32.f});
+        this->addChild(ggLabel, 4);
+
+        auto gm = GameManager::sharedState();
+        ccColor3B trophyColors[3] = {
+            {255, 210, 40},  // Gold
+            {210, 220, 230}, // Silver
+            {215, 130, 60}   // Bronze
+        };
+
+        int maxRows = std::min(3, (int)entries.size());
+        for (int i = 0; i < maxRows; i++) {
+            float rowY = center.y + 42.f - i * 54.f;
+            const auto& entry = entries[i];
+
+            // Trophy sprite
+            auto trophy = CCSprite::createWithSpriteFrameName("rankIcon_top10_001.png");
+            if (!trophy) trophy = CCSprite::createWithSpriteFrameName("GJ_starsIcon_001.png");
+            if (trophy) {
+                trophy->setColor(trophyColors[i]);
+                trophy->setScale(0.95f);
+                trophy->setPosition({center.x - 165.f, rowY});
+                this->addChild(trophy, 4);
+            }
+
+            // Player icon
+            auto icon = SimplePlayer::create(entry.cubeId);
+            icon->setColor(gm->colorForIdx(entry.color1));
+            icon->setSecondColor(gm->colorForIdx(entry.color2));
+            icon->setScale(0.85f);
+            icon->setPosition({center.x - 118.f, rowY});
+            this->addChild(icon, 4);
+
+            // Player name
+            auto nameLbl = CCLabelBMFont::create(entry.name.c_str(), "bigFont.fnt");
+            nameLbl->setScale(0.52f);
+            nameLbl->setAnchorPoint({0.f, 0.5f});
+            nameLbl->setPosition({center.x - 88.f, rowY});
+            this->addChild(nameLbl, 4);
+
+            // Time or DNF
+            std::string timeStr = entry.finished ? formatMatchTime(entry.finishTime) : "DNF";
+            auto timeLbl = CCLabelBMFont::create(timeStr.c_str(), "bigFont.fnt");
+            timeLbl->setScale(0.52f);
+            timeLbl->setAnchorPoint({1.f, 0.5f});
+            timeLbl->setColor(entry.finished ? ccColor3B{255, 255, 255} : ccColor3B{255, 90, 90});
+            timeLbl->setPosition({center.x + 185.f, rowY});
+            this->addChild(timeLbl, 4);
+        }
+
+        // Bottom Replay & List/Exit buttons
+        auto menu = CCMenu::create();
+        menu->setPosition({0.f, 0.f});
+        this->addChild(menu, 5);
+
+        auto replaySpr = CCSprite::createWithSpriteFrameName("GJ_replayBtn_001.png");
+        if (replaySpr) {
+            replaySpr->setScale(0.8f);
+            auto replayBtn = CCMenuItemSpriteExtra::create(replaySpr, this, menu_selector(GGPodiumLayer::onReplay));
+            replayBtn->setPosition({center.x - 95.f, center.y - boxSize.height / 2.f - 4.f});
+            menu->addChild(replayBtn);
+        }
+
+        auto exitSpr = CCSprite::createWithSpriteFrameName("GJ_menuBtn_001.png");
+        if (exitSpr) {
+            exitSpr->setScale(0.8f);
+            auto exitBtn = CCMenuItemSpriteExtra::create(exitSpr, this, menu_selector(GGPodiumLayer::onExitMatch));
+            exitBtn->setPosition({center.x + 95.f, center.y - boxSize.height / 2.f - 4.f});
+            menu->addChild(exitBtn);
+        }
+
+        return true;
+    }
+
+    static GGPodiumLayer* create(const std::vector<LeaderboardEntry>& entries, PlayLayer* pl, bool lostByTimeout) {
+        auto r = new GGPodiumLayer();
+        if (r && r->initWithEntries(entries, pl, lostByTimeout)) {
+            r->autorelease();
+            return r;
+        }
+        CC_SAFE_DELETE(r);
+        return nullptr;
+    }
+};
+
 class $modify(MpPlayLayer, PlayLayer) {
     struct Fields {
         VisualMap visuals;
         PlayerStateList latestPlayers;
         CCLabelBMFont* hudLabel = nullptr;
+        CCLabelBMFont* timerLabel = nullptr;
         bool matchStarted = false;
         bool countdownActive = false;
+        bool localFinished = false;
+        bool matchEnded = false;
         float countdownTime = 0.f;
+        float elapsedMatchTime = 0.f;
+        float remainingMatchTime = 600.f; // 10 minutes = 600 seconds
         float syncTimer = 0.f;
         WebTaskHolder syncListener;
     };
 
     bool init(GJGameLevel* lvl, bool dontCreateObjects) {
-        if (!PlayLayer::init(lvl, dontCreateObjects)) return false;
-        if (!g_isMultiplayerMatch) return true;
-
-        auto s = CCDirector::sharedDirector()->getWinSize();
-        m_fields->hudLabel = CCLabelBMFont::create("WAITING FOR OTHER PLAYER...", "bigFont.fnt");
-        m_fields->hudLabel->setScale(0.6f);
-        m_fields->hudLabel->setPosition({s.width / 2.f, s.height / 2.f + 40.f});
-        this->addChild(m_fields->hudLabel, 100);
-        return true;
-    }
-
-    void syncWithServer() {
-        if (!m_player1 || g_activeRoomId.empty()) return;
-        auto gm = GameManager::sharedState();
-        std::string myName = gm->m_playerName.empty() ? "Player" : std::string(gm->m_playerName);
-
-        matjson::Value body = matjson::Value::object();
-        body["roomId"] = g_activeRoomId;
-        body["name"] = myName;
-        body["x"] = m_player1->getPositionX();
-        body["y"] = m_player1->getPositionY();
-        body["rot"] = m_player1->getRotation();
-        body["flipped"] = m_player1->m_isUpsideDown;
-        body["gamemode"] = getLocalGamemode(m_player1);
-        body["cubeId"] = gm->getPlayerFrame();
-        body["shipId"] = gm->getPlayerShip();
-        body["ballId"] = gm->getPlayerBall();
-        body["ufoId"] = gm->getPlayerBird();
-        body["waveId"] = gm->getPlayerDart();
-        body["robotId"] = gm->getPlayerRobot();
-        body["spiderId"] = gm->getPlayerSpider();
-        body["swingId"] = gm->getPlayerSwing();
-        body["color1"] = gm->getPlayerColor();
-        body["color2"] = gm->getPlayerColor2();
-
-        auto req = web::WebRequest();
-        req.bodyJSON(body);
-
-        m_fields->syncListener.spawn(
-            req.post(fmt::format("{}/sync", g_serverUrl)),
-            [this, myName](web::WebResponse res) {
-                if (!res.ok()) return;
-                auto jsonRes = res.json();
-                if (!jsonRes.isOk()) return;
-                auto json = jsonRes.unwrap();
-                if (!json.contains("players") || !json["players"].isArray()) return;
-
-                m_fields->latestPlayers.clear();
-                for (auto& p : json["players"].asArray().unwrap()) {
-                    std::string pName = p["name"].asString().unwrapOr("");
-                    if (pName.empty() || pName == myName) continue;
-
-                    RemotePlayerState st;
-                    st.id = p["id"].asString().unwrapOr(pName);
-                    st.name = pName;
-                    st.x = static_cast<float>(p["x"].asDouble().unwrapOr(0.0));
-                    st.y = static_cast<float>(p["y"].asDouble().unwrapOr(0.0));
-                    st.rot = static_cast<float>(p["rot"].asDouble().unwrapOr(0.0));
-                    st.flipped = p["flipped"].asBool().unwrapOr(false);
-                    st.gamemode = static_cast<int>(p["gamemode"].asInt().unwrapOr(0));
-                    st.cubeId = static_cast<int>(p["cubeId"].asInt().unwrapOr(1));
-                    st.shipId = static_cast<int>(p["shipId"].asInt().unwrapOr(1));
-                    st.ballId = static_cast<int>(p["ballId"].asInt().unwrapOr(1));
-                    st.ufoId = static_cast<int>(p["ufoId"].asInt().unwrapOr(1));
-                    st.waveId = static_cast<int>(p["waveId"].asInt().unwrapOr(1));
-                    st.robotId = static_cast<int>(p["robotId"].asInt().unwrapOr(1));
-                    st.spiderId = static_cast<int>(p["spiderId"].asInt().unwrapOr(1));
-                    st.swingId = static_cast<int>(p["swingId"].asInt().unwrapOr(1));
-                    st.color1 = static_cast<int>(p["color1"].asInt().unwrapOr(0));
-                    st.color2 = static_cast<int>(p["color2"].asInt().unwrapOr(3));
-                    m_fields->latestPlayers.push_back(st);
-                }
-
-                if (!m_fields->latestPlayers.empty() && !m_fields->matchStarted && !m_fields->countdownActive) {
-                    m_fields->countdownActive = true;
-                    m_fields->countdownTime = 0.f;
-                }
-            }
-        );
-    }
-
-    void postUpdate(float dt) {
-        if (g_isMultiplayerMatch && !m_fields->matchStarted) {
-            m_player1->setPosition({0.f, m_player1->getPositionY()});
-        }
-        PlayLayer::postUpdate(dt);
-        if (!g_isMultiplayerMatch || !m_objectLayer) return;
-
-        if (m_fields->countdownActive && m_fields->hudLabel) {
-            m_fields->countdownTime += dt;
-            float t = m_fields->countdownTime;
-            if (t < 1.0f) {
-                m_fields->hudLabel->setString("3");
-                m_fields->hudLabel->setScale(1.0f);
-            } else if (t < 2.0f) {
-                m_fields->hudLabel->setString("2");
-            } else if (t < 3.0f) {
-                m_fields->hudLabel->setString("1");
-            } else if (t < 3.8f) {
-                m_fields->hudLabel->setString("GO!");
-                m_fields->matchStarted = true;
-            } else {
-                m_fields->hudLabel->setVisible(false);
-                m_fields->countdownActive = false;
-            }
-        }
-
-        m_fields->syncTimer += dt;
-        if (m_fields->syncTimer >= 0.05f) {
-            m_fields->syncTimer = 0.f;
-            this->syncWithServer();
-        }
-
-        auto gm = GameManager::sharedState();
-        for (const auto& st : m_fields->latestPlayers) {
-            auto& vis = m_fields->visuals[st.id];
-            auto c1 = gm->colorForIdx(st.color1);
-            auto c2 = gm->colorForIdx(st.color2);
-
-            if (!vis.icon) {
-                vis.icon = SimplePlayer::create(st.cubeId);
-                vis.icon->setOpacity(180);
-                m_objectLayer->addChild(vis.icon, 50);
-
-                vis.nameTag = CCLabelBMFont::create(st.name.c_str(), "chatFont.fnt");
-                vis.nameTag->setScale(0.65f);
-                m_objectLayer->addChild(vis.nameTag, 51);
-
-                vis.regularTrail = CCMotionStreak::create(0.3f, 3.f, 10.f, c1, "streak_01_001.png");
-                m_objectLayer->addChild(vis.regularTrail, 49);
-
-                vis.waveTrail = HardStreak::create();
-                vis.waveTrail->setColor(c1);
-                m_objectLayer->addChild(vis.waveTrail, 49);
-            }
-
-            if (st.gamemode != vis.lastMode) {
-                vis.lastMode = st.gamemode;
-                vis.icon->updatePlayerFrame(frameForRemoteMode(st), modeToIconType(st.gamemode));
-                vis.icon->setColor(c1);
-                vis.icon->setSecondColor(c2);
-                vis.icon->setGlowOutline(c2);
-            }
-
-            CCPoint pos = {st.x, st.y};
-            vis.icon->setPosition(pos);
-            vis.icon->setRotation(st.rot);
+if (!PlayLayer::init(lvl, dontCreateObjects)) return false;
+if (!g_isMultiplayerMatch) return true;
+auto s = CCDirector::sharedDirector()->getWinSize();
+m_fields->hudLabel = CCLabelBMFont::create("WAITING FOR OTHER PLAYER...", "bigFont.fnt");
+m_fields->hudLabel->setScale(0.6f);
+m_fields->hudLabel->setPosition({s.width / 2.f, s.height / 2.f + 40.f});
+this->addChild(m_fields->hudLabel, 100);
+m_fields->timerLabel = CCLabelBMFont::create("10:00", "bigFont.fnt");
+m_fields->timerLabel->setScale(0.55f);
+m_fields->timerLabel->setPosition({s.width / 2.f, s.height - 18.f});
+this->addChild(m_fields->timerLabel, 100);
+return true;
+}
+void openPodium(bool lostByTimeout) {
+if (m_fields->matchEnded) return;
+m_fields->matchEnded = true;
+FMODAudioEngine::sharedEngine()->pauseAllMusic(true);
+auto gm = GameManager::sharedState();
+std::string myName = gm->m_playerName.empty() ? "Player" : std::string(gm->m_playerName);
+std::vector board;
+LeaderboardEntry me;
+me.name = myName;
+me.cubeId = gm->getPlayerFrame();
+me.color1 = gm->getPlayerColor();
+me.color2 = gm->getPlayerColor2();
+me.finished = m_fields->localFinished;
+me.finishTime = m_fields->elapsedMatchTime;
+board.push_back(me);
+for (const auto& p : m_fields->latestPlayers) {
+LeaderboardEntry other;
+other.name = p.name;
+other.cubeId = p.cubeId;
+other.color1 = p.color1;
+other.color2 = p.color2;
+other.finished = p.finished;
+other.finishTime = p.finishTime;
+board.push_back(other);
+}
+std::sort(board.begin(), board.end(), [](const LeaderboardEntry& a, const LeaderboardEntry& b) {
+if (a.finished != b.finished) return a.finished > b.finished;
+return a.finishTime < b.finishTime;
+});
+if (auto podium = GGPodiumLayer::create(board, this, lostByTimeout)) {
+this->addChild(podium, 200);
+}
+}
+void levelComplete() {
+if (!g_isMultiplayerMatch) {
+PlayLayer::levelComplete();
+return;
+}
+if (m_fields->localFinished) return;
+m_fields->localFinished = true;
+FMODAudioEngine::sharedEngine()->pauseAllMusic(true);
+if (m_fields->hudLabel) {
+m_fields->hudLabel->setString("WAITING FOR OTHER PLAYER TO FINISH...");
+m_fields->hudLabel->setScale(0.52f);
+m_fields->hudLabel->setVisible(true);
+}
+this->syncWithServer();
+}
+void syncWithServer() {
+if (!m_player1 || g_activeRoomId.empty()) return;
+auto gm = GameManager::sharedState();
+std::string myName = gm->m_playerName.empty() ? "Player" : std::string(gm->m_playerName);
+matjson::Value body = matjson::Value::object();
+body["roomId"] = g_activeRoomId;
+body["name"] = myName;
+body["x"] = m_player1->getPositionX();
+body["y"] = m_player1->getPositionY();
+body["rot"] = m_player1->getRotation();
+body["flipped"] = m_player1->m_isUpsideDown;
+body["finished"] = m_fields->localFinished;
+body["finishTime"] = m_fields->elapsedMatchTime;
+body["gamemode"] = getLocalGamemode(m_player1);
+body["cubeId"] = gm->getPlayerFrame();
+body["shipId"] = gm->getPlayerShip();
+body["ballId"] = gm->getPlayerBall();
+body["ufoId"] = gm->getPlayerBird();
+body["waveId"] = gm->getPlayerDart();
+body["robotId"] = gm->getPlayerRobot();
+body["spiderId"] = gm->getPlayerSpider();
+body["swingId"] = gm->getPlayerSwing();
+body["color1"] = gm->getPlayerColor();
+body["color2"] = gm->getPlayerColor2();
+auto req = web::WebRequest();
+req.bodyJSON(body);
+m_fields->syncListener.spawn(
+req.post(fmt::format("{}/sync", g_serverUrl)),
+[this, myName](web::WebResponse res) {
+if (!res.ok()) return;
+auto jsonRes = res.json();
+if (!jsonRes.isOk()) return;
+auto json = jsonRes.unwrap();
+if (!json.contains("players") || !json["players"].isArray()) return;
+m_fields->latestPlayers.clear();
+bool allOthersFinished = true;
+for (auto& p : json["players"].asArray().unwrap()) {
+std::string pName = p["name"].asString().unwrapOr("");
+if (pName.empty() || pName == myName) continue;
+RemotePlayerState st;
+st.id = p["id"].asString().unwrapOr(pName);
+st.name = pName;
+st.x = (float)p["x"].asDouble().unwrapOr(0.0);
+st.y = (float)p["y"].asDouble().unwrapOr(0.0);
+st.rot = (float)p["rot"].asDouble().unwrapOr(0.0);
+st.flipped = p["flipped"].asBool().unwrapOr(false);
+st.finished = p["finished"].asBool().unwrapOr(false);
+st.finishTime = (float)p["finishTime"].asDouble().unwrapOr(0.0);
+st.gamemode = (int)p["gamemode"].asInt().unwrapOr(0);
+st.cubeId = (int)p["cubeId"].asInt().unwrapOr(1);
+st.shipId = (int)p["shipId"].asInt().unwrapOr(1);
+st.ballId = (int)p["ballId"].asInt().unwrapOr(1);
+st.ufoId = (int)p["ufoId"].asInt().unwrapOr(1);
+st.waveId = (int)p["waveId"].asInt().unwrapOr(1);
+st.robotId = (int)p["robotId"].asInt().unwrapOr(1);
+st.spiderId = (int)p["spiderId"].asInt().unwrapOr(1);
+st.swingId = (int)p["swingId"].asInt().unwrapOr(1);
+st.color1 = (int)p["color1"].asInt().unwrapOr(0);
+st.color2 = (int)p["color2"].asInt().unwrapOr(3);
+if (!st.finished) allOthersFinished = false;
+m_fields->latestPlayers.push_back(st);
+}
+if (!m_fields->latestPlayers.empty() && !m_fields->matchStarted && !m_fields->countdownActive) {
+m_fields->countdownActive = true;
+m_fields->countdownTime = 0.f;
+}
+if (m_fields->localFinished && !m_fields->latestPlayers.empty() && allOthersFinished) {
+this->openPodium(false);
+}
+}
+);
+}
+void update(float dt) {
+if (g_isMultiplayerMatch && (!m_fields->matchStarted || m_fields->localFinished || m_fields->matchEnded)) {
+if (m_player1 && !m_fields->matchStarted) {
+m_player1->setPosition({0.f, m_player1->getPositionY()});
+m_player1->m_yVelocity = 0.0;
+}
+return;
+}
+PlayLayer::update(dt);
+}
+void postUpdate(float dt) {
+if (!g_isMultiplayerMatch) {
+PlayLayer::postUpdate(dt);
+return;
+}
+if (m_fields->matchEnded) return;
+// Freeze gameplay & music while waiting for player 2 or counting down 3-2-1
+if (!m_fields->matchStarted) {
+FMODAudioEngine::sharedEngine()->pauseAllMusic(true);
+if (m_player1) {
+m_player1->setPosition({0.f, m_player1->getPositionY()});
+}
+if (m_fields->countdownActive && m_fields->hudLabel) {
+m_fields->countdownTime += dt;
+float t = m_fields->countdownTime;
+if (t < 1.0f) {
+m_fields->hudLabel->setString("3");
+m_fields->hudLabel->setScale(1.0f);
+} else if (t < 2.0f) {
+m_fields->hudLabel->setString("2");
+} else if (t < 3.0f) {
+m_fields->hudLabel->setString("1");
+} else {
+m_fields->hudLabel->setString("GO!");
+m_fields->matchStarted = true;
+FMODAudioEngine::sharedEngine()->resumeAllMusic();
+}
+}
+m_fields->syncTimer += dt;
+if (m_fields->syncTimer >= 0.05f) {
+m_fields->syncTimer = 0.f;
+this->syncWithServer();
+}
+return;
+}
+// 10-minute match timer countdown
+if (!m_fields->localFinished) {
+m_fields->elapsedMatchTime += dt;
+m_fields->remainingMatchTime -= dt;
+if (m_fields->timerLabel) {
+int rem = std::max(0, (int)std::ceil(m_fields->remainingMatchTime));
+int mins = rem / 60;
+int secs = rem % 60;
+m_fields->timerLabel->setString(fmt::format("{:02}:{:02}", mins, secs).c_str());
+if (rem <= 30) {
+m_fields->timerLabel->setColor({255, 70, 70});
+}
+}
+if (m_fields->remainingMatchTime <= 0.f) {
+this->openPodium(true);
+return;
+}
+}
+if (!m_fields->localFinished) {
+PlayLayer::postUpdate(dt);
+}
+if (!m_fields->localFinished && m_fields->hudLabel && m_fields->hudLabel->isVisible()) {
+m_fields->countdownTime += dt;
+if (m_fields->countdownTime >= 3.8f) {
+m_fields->hudLabel->setVisible(false);
+m_fields->countdownActive = false;
+}
+}
+m_fields->syncTimer += dt;
+if (m_fields->syncTimer >= 0.05f) {
+m_fields->syncTimer = 0.f;
+this->syncWithServer();
+}
+if (!m_objectLayer) return;
+auto gm = GameManager::sharedState();
+for (const auto& st : m_fields->latestPlayers) {
+auto& vis = m_fields->visuals[st.id];
+auto c1 = gm->colorForIdx(st.color1);
+auto c2 = gm->colorForIdx(st.color2);
+if (!vis.icon) {
+vis.icon = SimplePlayer::create(st.cubeId);
+vis.icon->setOpacity(180);
+m_objectLayer->addChild(vis.icon, 50);
+vis.nameTag = CCLabelBMFont::create(st.name.c_str(), "chatFont.fnt");
+vis.nameTag->setScale(0.65f);
+m_objectLayer->addChild(vis.nameTag, 51);
+vis.regularTrail = CCMotionStreak::create(0.3f, 3.f, 10.f, c1, "streak_01_001.png");
+m_objectLayer->addChild(vis.regularTrail, 49);
+vis.waveTrail = HardStreak::create();
+vis.waveTrail->setColor(c1);
+m_objectLayer->addChild(vis.waveTrail, 49);
+}
+if (st.gamemode != vis.lastMode) {
+vis.lastMode = st.gamemode;
+vis.icon->updatePlayerFrame(frameForRemoteMode(st), modeToIconType(st.gamemode));
+vis.icon->setColor(c1);
+vis.icon->setSecondColor(c2);
+vis.icon->setGlowOutline(c2);
+}
+CCPoint pos = {st.x, st.y};
+vis.icon->setPosition(pos);
+vis.icon->setRotation(st.rot);
 vis.icon->setFlipY(st.flipped);
 vis.nameTag->setPosition({st.x, st.y + 24.f});
 if (vis.regularTrail) vis.regularTrail->setPosition(pos);
@@ -274,6 +530,17 @@ vis.wasWave = isWave;
 }
 void resetLevel() {
 PlayLayer::resetLevel();
+m_fields->localFinished = false;
+m_fields->matchEnded = false;
+m_fields->elapsedMatchTime = 0.f;
+m_fields->remainingMatchTime = 600.f;
+if (m_fields->timerLabel) {
+m_fields->timerLabel->setString("10:00");
+m_fields->timerLabel->setColor({255, 255, 255});
+}
+if (m_fields->hudLabel && m_fields->matchStarted) {
+m_fields->hudLabel->setVisible(false);
+}
 for (auto& [id, vis] : m_fields->visuals) {
 if (vis.regularTrail) vis.regularTrail->reset();
 if (vis.waveTrail) vis.waveTrail->stopStroke();
@@ -496,11 +763,13 @@ auto lMenu = CCMenu::create();
 lMenu->setPosition({0.f, 0.f});
 m_lobbyContainer->addChild(lMenu, 2);
 if (auto pSpr = CCSprite::create("Playbutton.png"_spr)) {
-pSpr->setScale(0.45f);
+float targetW = s.width * 0.34f;
+pSpr->setScale(targetW / pSpr->getContentSize().width);
 lMenu->addChild(makeBtn(pSpr, 1, {s.width * 0.25f, s.height * 0.65f}));
 }
 if (auto cSpr = CCSprite::create("Createbutton.png"_spr)) {
-cSpr->setScale(0.45f);
+float targetW = s.width * 0.34f;
+cSpr->setScale(targetW / cSpr->getContentSize().width);
 lMenu->addChild(makeBtn(cSpr, 2, {s.width * 0.25f, s.height * 0.35f}));
 }
 m_roomsContainer = CCNode::create();
@@ -666,11 +935,14 @@ class $modify(MyMenuLayer, MenuLayer) {
 struct Fields {
 MenuBtnHandler* handler = nullptr;
 };
-
+~MyMenuLayer() {
+CC_SAFE_RELEASE(m_fields->handler);
+}
 bool init() override {
 if (!MenuLayer::init()) return false;
 g_isMultiplayerMatch = false;
 m_fields->handler = MenuBtnHandler::create();
+m_fields->handler->retain();
 auto btnSpr = CCSprite::create("MainMenuButton.png"_spr);
 if (!btnSpr) btnSpr = CCSprite::createWithSpriteFrameName("GJ_playBtn2_001.png");
 if (btnSpr && btnSpr->getContentSize().width > 0.f) {
