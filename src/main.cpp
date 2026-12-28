@@ -45,7 +45,7 @@ struct LeaderboardEntry {
     float finishTime = 999999.f;
 };
 
-using LevelList = std::vector<MainLevelInfo>;
+using LeaderboardList = std::vector<LeaderboardEntry>;
 using PlayerStateList = std::vector<RemotePlayerState>;
 using VisualMap = std::unordered_map<std::string, RemotePlayerVisual>;
 using WebTaskHolder = async::TaskHolder<web::WebResponse>;
@@ -228,7 +228,8 @@ public:
         this->addChild(menu, 5);
 
         auto replaySpr = CCSprite::createWithSpriteFrameName("GJ_replayBtn_001.png");
-        if (replaySpr) {
+        LeaderboardList board;
+
             replaySpr->setScale(0.8f);
             auto replayBtn = CCMenuItemSpriteExtra::create(replaySpr, this, menu_selector(GGPodiumLayer::onReplay));
             replayBtn->setPosition({center.x - 95.f, center.y - boxSize.height / 2.f - 4.f});
