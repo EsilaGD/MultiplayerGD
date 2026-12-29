@@ -254,7 +254,6 @@ PlayLayer::pauseGame(p0);
 }
 void resume() { if (g_isMultiplayerMatch && !m_fields->matchStarted) return; PlayLayer::resume(); }
 void resumeAndRestart(bool fromStart) { if (g_isMultiplayerMatch && !m_fields->matchStarted) return; PlayLayer::resumeAndRestart(fromStart); }
-
 void startGame() {
 PlayLayer::startGame();
 if (g_isMultiplayerMatch && !m_fields->matchStarted) {
