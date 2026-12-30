@@ -2,7 +2,7 @@
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/utils/web.hpp>
-#include <Geode/loader/Event.hpp>
+#include <Geode/utils/async.hpp>
 #include <cmath>
 
 using namespace geode::prelude;
@@ -19,12 +19,12 @@ static std::string g_playerId = "";
 // =========================================================
 // VERSUS LOBBY LAYER
 // =========================================================
-class VersusLayer : public CCLayer {
+class VersusLayer : public cocos2d::CCLayer {
 protected:
     CCMenu* m_roomMenu = nullptr;
     CCLabelBMFont* m_statusLabel = nullptr;
-    EventListener<web::WebTask> m_listListener;
-    EventListener<web::WebTask> m_createListener;
+    async::TaskHolder<web::WebResponse> m_listHolder;
+    async::TaskHolder<web::WebResponse> m_createHolder;
 
     bool init() override {
         if (!CCLayer::init()) return false;
@@ -84,14 +84,16 @@ protected:
     }
 
     void fetchRooms() {
-        m_listListener.bind([this](web::WebTask::Event* e) {
-            if (auto res = e->getValue()) {
-                if (!res->ok()) {
+        web::WebRequest req;
+        m_listHolder.spawn(
+            req.get(fmt::format("{}/rooms", g_serverUrl)),
+            [this](web::WebResponse res) {
+                if (!res.ok()) {
                     m_statusLabel->setString("NO ROOMS WERE CREATED OR YOU HAVE NO INTERNET");
                     m_statusLabel->setVisible(true);
                     return;
                 }
-                auto jsonRes = res->json();
+                auto jsonRes = res.json();
                 if (!jsonRes.isOk()) return;
 
                 auto rooms = jsonRes.unwrap();
@@ -107,7 +109,7 @@ protected:
                 float yOffset = 50.f;
                 for (auto& room : rooms.asArray().unwrap()) {
                     std::string rId = room["id"].asString().unwrapOr("room");
-                    int levelId = room["levelId"].asInt().unwrapOr(1);
+                    int levelId = static_cast<int>(room["levelId"].asInt().unwrapOr(1));
 
                     auto playSpr = CCSprite::createWithSpriteFrameName("Playbutton.png"_spr);
                     if (!playSpr) playSpr = CCSprite::create("Playbutton.png"_spr);
@@ -122,10 +124,7 @@ protected:
                     yOffset -= 55.f;
                 }
             }
-        });
-
-        web::WebRequest req;
-        m_listListener.setFilter(req.get(fmt::format("{}/rooms", g_serverUrl)));
+        );
     }
 
     void onCreateRoom(CCObject*) {
@@ -134,28 +133,27 @@ protected:
 
         matjson::Value body = matjson::makeObject({
             { "playerId", g_playerId },
-            { "levelId", 1 } // Stereo Madness default; swap with selected level ID
-        });
-
-        m_createListener.bind([this](web::WebTask::Event* e) {
-            if (auto res = e->getValue()) {
-                if (!res->ok()) {
-                    FLAlertLayer::create("Error", "Could not reach multiplayer server.", "OK")->show();
-                    return;
-                }
-                auto jsonRes = res->json();
-                if (jsonRes.isOk()) {
-                    auto data = jsonRes.unwrap();
-                    g_roomId = data["roomId"].asString().unwrapOr("room_1");
-                    int levelId = data["levelId"].asInt().unwrapOr(1);
-                    this->enterMultiplayerLevel(levelId);
-                }
-            }
+            { "levelId", 1 }
         });
 
         web::WebRequest req;
         req.bodyJSON(body);
-        m_createListener.setFilter(req.post(fmt::format("{}/create", g_serverUrl)));
+        m_createHolder.spawn(
+            req.post(fmt::format("{}/create", g_serverUrl)),
+            [this](web::WebResponse res) {
+                if (!res.ok()) {
+                    FLAlertLayer::create("Error", "Could not reach multiplayer server.", "OK")->show();
+                    return;
+                }
+                auto jsonRes = res.json();
+                if (jsonRes.isOk()) {
+                    auto data = jsonRes.unwrap();
+                    g_roomId = data["roomId"].asString().unwrapOr("room_1");
+                    int levelId = static_cast<int>(data["levelId"].asInt().unwrapOr(1));
+                    this->enterMultiplayerLevel(levelId);
+                }
+            }
+        );
     }
 
     void onJoinRoom(CCObject* sender) {
@@ -169,7 +167,7 @@ protected:
         g_isMultiplayer = true;
         auto level = GameLevelManager::sharedState()->getMainLevel(levelId, false);
         if (level) {
-            auto scene = PlayLayer::scene(level, false, false);
+            auto scene = PlayLayer::scene(level, false);
             CCDirector::sharedDirector()->replaceScene(CCTransitionFade::create(0.5f, scene));
         }
     }
@@ -213,12 +211,12 @@ class $modify(MyPlayLayer, PlayLayer) {
         CCLabelBMFont* waitLabel = nullptr;
         CCLabelBMFont* timerLabel = nullptr;
         SimplePlayer* opponentIcon = nullptr;
-        EventListener<web::WebTask> syncListener;
+        async::TaskHolder<web::WebResponse> syncHolder;
         bool syncInFlight = false;
     };
 
-    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
-        if (!PlayLayer::init(level, useReplay, dontCreateObjects)) return false;
+    bool init(GJGameLevel* level, bool dontCreateObjects) {
+        if (!PlayLayer::init(level, dontCreateObjects)) return false;
 
         if (g_isMultiplayer) {
             m_fields->isWaitingForPlayer = true;
@@ -258,12 +256,13 @@ class $modify(MyPlayLayer, PlayLayer) {
                 schedule_selector(MyPlayLayer::networkSyncTick), this, 0.05f, false
             );
         }
-return true;
-}
-void pauseGame(bool p0) {
-// Block manual pause/unpause while waiting for opponent
-if (g_isMultiplayer && m_fields->isWaitingForPlayer) return;
-PlayLayer::pauseGame(p0);
+
+        return true;
+    }
+
+    void pauseGame(bool p0) {
+        if (g_isMultiplayer && m_fields->isWaitingForPlayer) return;
+        PlayLayer::pauseGame(p0);
 }
 void onOpponentConnected() {
 if (!m_fields->isWaitingForPlayer) return;
@@ -288,11 +287,14 @@ matjson::Value payload = matjson::makeObject({
 { "y", py },
 { "rotation", rot }
 });
-m_fields->syncListener.bind([this](web::WebTask::Event* e) {
-if (auto res = e->getValue()) {
+web::WebRequest req;
+req.bodyJSON(payload);
+m_fields->syncHolder.spawn(
+req.post(fmt::format("{}/sync", g_serverUrl)),
+[this](web::WebResponse res) {
 m_fields->syncInFlight = false;
-if (!res->ok()) return;
-auto jsonRes = res->json();
+if (!res.ok()) return;
+auto jsonRes = res.json();
 if (!jsonRes.isOk()) return;
 auto data = jsonRes.unwrap();
 bool opponentReady = data["opponentConnected"].asBool().unwrapOr(false);
@@ -307,10 +309,7 @@ m_fields->opponentIcon->setRotation(orot);
 }
 }
 }
-});
-web::WebRequest req;
-req.bodyJSON(payload);
-m_fields->syncListener.setFilter(req.post(fmt::format("{}/sync", g_serverUrl)));
+);
 }
 void postUpdate(float dt) {
 PlayLayer::postUpdate(dt);
