@@ -30,13 +30,16 @@ protected:
         if (!CCLayer::init()) return false;
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
-
+        
         // Background
-        auto bg = CCSprite::createWithSpriteFrameName("MultiplayerBG.png"_spr);
-        if (!bg) bg = CCSprite::create("MultiplayerBG.png"_spr);
+        auto bg = CCSprite::create("MultiplayerBG.png"_spr);
         if (bg) {
             bg->setPosition(winSize / 2);
             bg->setScaleX(winSize.width / bg->getContentSize().width);
+            bg->setScaleY(winSize.height / bg->getContentSize().height);
+            this->addChild(bg, -1);
+        }
+
             bg->setScaleY(winSize.height / bg->getContentSize().height);
             this->addChild(bg, -1);
         }
@@ -45,9 +48,10 @@ protected:
         auto backSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
         auto backBtn = CCMenuItemSpriteExtra::create(
             backSpr, this, menu_selector(VersusLayer::onBack)
-        );
-        auto topMenu = CCMenu::create();
-        topMenu->setPosition({ 25.f, winSize.height - 25.f });
+        // Create Room Button
+        auto createSpr = CCSprite::create("Createbutton.png"_spr);
+        auto createBtn = CCMenuItemSpriteExtra::create(
+
         topMenu->addChild(backBtn);
         this->addChild(topMenu, 10);
 
@@ -107,9 +111,7 @@ protected:
 
                 m_statusLabel->setVisible(false);
                 float yOffset = 50.f;
-                for (auto& room : rooms.asArray().unwrap()) {
-                    std::string rId = room["id"].asString().unwrapOr("room");
-                    int levelId = static_cast<int>(room["levelId"].asInt().unwrapOr(1));
+                    auto playSpr = CCSprite::create("Playbutton.png"_spr);
 
                     auto playSpr = CCSprite::createWithSpriteFrameName("Playbutton.png"_spr);
                     if (!playSpr) playSpr = CCSprite::create("Playbutton.png"_spr);
