@@ -351,9 +351,8 @@ PlayLayer::onQuit();
 // =========================================================
 // MAIN MENU HOOK: ADD MULTIPLAYER BUTTON
 // =========================================================
-class $modify(MyMenuLayer, MenuLayer) {
-bool init() {
-if (!MenuLayer::init()) return false;
+auto mpSpr = CCSprite::create("MainMenuButton.png"_spr);
+
 auto menu = this->getChildByID("bottom-menu");
 if (menu) {
 auto mpSpr = CCSprite::createWithSpriteFrameName("MainMenuButton.png"_spr);
