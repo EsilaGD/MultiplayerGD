@@ -209,31 +209,53 @@ class $modify(MpPlayLayer, PlayLayer) {
         CCLabelBMFont* hudLabel = nullptr;
         CCLabelBMFont* timerLabel = nullptr;
         std::string joinedPlayerName = "";
-        bool matchStarted = false, countdownActive = false, localFinished = false, matchEnded = false, allowInternalPause = false;
-        float countdownTime = 0.f, elapsedMatchTime = 0.f, remainingMatchTime = 600.f, syncTimer = 0.f;
+        bool matchStarted = false;
+        bool countdownActive = false;
+        bool localFinished = false;
+        bool matchEnded = false;
+        bool allowInternalPause = false;
+        float countdownTime = 0.f;
+        float elapsedMatchTime = 0.f;
+        float remainingMatchTime = 600.f;
+        float syncTimer = 0.f;
         WebTaskHolder syncListener;
     };
 
     void setPauseButtonEnabled(bool enabled) {
         if (!m_uiLayer) return;
-        if (m_uiLayer->m_pauseBtn) { m_uiLayer->m_pauseBtn->setVisible(enabled); m_uiLayer->m_pauseBtn->setEnabled(enabled); }
-        if (auto pm = m_uiLayer->getChildByID("pause-button-menu")) pm->setVisible(enabled);
+        if (m_uiLayer->m_pauseBtn) {
+            m_uiLayer->m_pauseBtn->setVisible(enabled);
+            m_uiLayer->m_pauseBtn->setEnabled(enabled);
+        }
+        if (auto pm = m_uiLayer->getChildByID("pause-button-menu")) {
+            pm->setVisible(enabled);
+        }
     }
 
-    bool init(GJGameLevel* lvl, bool dontCreateObjects) {
-        if (!PlayLayer::init(lvl, dontCreateObjects)) return false;
-        if (!g_isMultiplayerMatch) return true;
+    void ensureHudLabels() {
         auto s = CCDirector::sharedDirector()->getWinSize();
-
-        m_fields->hudLabel = CCLabelBMFont::create("WAITING FOR OTHER PLAYER...", "bigFont.fnt");
-        m_fields->hudLabel->setScale(0.55f);
-        m_fields->hudLabel->setPosition({s.width / 2.f, s.height / 2.f + 45.f});
-        this->addChild(m_fields->hudLabel, 100);
-
-        m_fields->timerLabel = CCLabelBMFont::create("10:00", "bigFont.fnt");
-m_fields->timerLabel->setScale(0.55f);
+        if (!m_fields->hudLabel) {
+            m_fields->hudLabel = CCLabelBMFont::create("WAITING FOR OTHER PLAYER...", "bigFont.fnt");
+            m_fields->hudLabel->setScale(0.55f);
+            m_fields->hudLabel->setPosition({s.width / 2.f, s.height / 2.f + 45.f});
+            this->addChild(m_fields->hudLabel, 999);
+        }
+m_fields->hudLabel->setZOrder(999);
+if (!m_fields->timerLabel) {
+m_fields->timerLabel = CCLabelBMFont::create("10:00", "bigFont.fnt");
+m_fields->timerLabel->setScale(0.6f);
 m_fields->timerLabel->setPosition({s.width / 2.f, s.height - 18.f});
-this->addChild(m_fields->timerLabel, 100);
+this->addChild(m_fields->timerLabel, 999);
+}
+m_fields->timerLabel->setVisible(true);
+m_fields->timerLabel->setZOrder(999);
+}
+bool init(GJGameLevel* lvl, bool dontCreateObjects) {
+if (!PlayLayer::init(lvl, dontCreateObjects)) return false;
+if (!g_isMultiplayerMatch) return true;
+this->ensureHudLabels();
+m_fields->hudLabel->setString("WAITING FOR OTHER PLAYER...");
+m_fields->hudLabel->setVisible(true);
 this->schedule(schedule_selector(MpPlayLayer::waitLoop), 0.05f);
 this->syncWithServer();
 return true;
@@ -244,9 +266,12 @@ if (!m_fields->matchStarted && m_fields->allowInternalPause) {
 PlayLayer::pauseGame(p0);
 if (auto scene = CCDirector::sharedDirector()->getRunningScene()) {
 for (auto* child : CCArrayExt<CCNode*>(scene->getChildren())) {
-if (typeinfo_cast<PauseLayer*>(child)) child->setVisible(false);
+if (typeinfo_cast<PauseLayer*>(child)) {
+child->setVisible(false);
 }
 }
+}
+this->ensureHudLabels();
 }
 return;
 }
@@ -254,13 +279,13 @@ PlayLayer::pauseGame(p0);
 }
 void resume() { if (g_isMultiplayerMatch && !m_fields->matchStarted) return; PlayLayer::resume(); }
 void resumeAndRestart(bool fromStart) { if (g_isMultiplayerMatch && !m_fields->matchStarted) return; PlayLayer::resumeAndRestart(fromStart); }
-
 void startGame() {
 PlayLayer::startGame();
 if (g_isMultiplayerMatch && !m_fields->matchStarted) {
 m_fields->allowInternalPause = true; this->pauseGame(false); m_fields->allowInternalPause = false;
 FMODAudioEngine::sharedEngine()->pauseAllMusic(true);
 this->setPauseButtonEnabled(false);
+this->ensureHudLabels();
 }
 }
 void onEnterTransitionDidFinish() {
@@ -269,15 +294,23 @@ if (g_isMultiplayerMatch && !m_fields->matchStarted) {
 m_fields->allowInternalPause = true; this->pauseGame(false); m_fields->allowInternalPause = false;
 FMODAudioEngine::sharedEngine()->pauseAllMusic(true);
 this->setPauseButtonEnabled(false);
+this->ensureHudLabels();
 }
 }
 void waitLoop(float dt) {
 if (!g_isMultiplayerMatch || m_fields->matchStarted || m_fields->matchEnded) return;
 FMODAudioEngine::sharedEngine()->pauseAllMusic(true);
 this->setPauseButtonEnabled(false);
-if (m_fields->countdownActive && m_fields->hudLabel) {
+this->ensureHudLabels();
+if (!m_fields->countdownActive) {
+m_fields->hudLabel->setString("WAITING FOR OTHER PLAYER...");
+m_fields->hudLabel->setColor({255, 255, 255});
+m_fields->hudLabel->setScale(0.55f);
+m_fields->hudLabel->setVisible(true);
+} else {
 m_fields->countdownTime += dt;
 float t = m_fields->countdownTime;
+m_fields->hudLabel->setVisible(true);
 if (t < 1.2f) {
 m_fields->hudLabel->setString(fmt::format("{} JOINED!", m_fields->joinedPlayerName).c_str());
 m_fields->hudLabel->setColor({100, 255, 100});
@@ -325,18 +358,17 @@ std::sort(board.begin(), board.end(), [](const LeaderboardEntry& a, const Leader
 if (a.finished != b.finished) return a.finished > b.finished;
 return a.finishTime < b.finishTime;
 });
-if (auto podium = GGPodiumLayer::create(board, this, lostByTimeout)) this->addChild(podium, 200);
+if (auto podium = GGPodiumLayer::create(board, this, lostByTimeout)) this->addChild(podium, 1000);
 }
 void levelComplete() {
 if (!g_isMultiplayerMatch) { PlayLayer::levelComplete(); return; }
 if (m_fields->localFinished) return;
 m_fields->localFinished = true;
 FMODAudioEngine::sharedEngine()->pauseAllMusic(true);
-if (m_fields->hudLabel) {
+this->ensureHudLabels();
 m_fields->hudLabel->setString("WAITING FOR OTHER PLAYER TO FINISH...");
 m_fields->hudLabel->setScale(0.5f);
 m_fields->hudLabel->setVisible(true);
-}
 this->syncWithServer();
 }
 void syncWithServer() {
@@ -435,6 +467,7 @@ void postUpdate(float dt) {
 if (!g_isMultiplayerMatch) { PlayLayer::postUpdate(dt); return; }
 if (!m_fields->matchStarted || m_fields->matchEnded) return;
 this->setPauseButtonEnabled(false);
+this->ensureHudLabels();
 if (!m_fields->localFinished) {
 m_fields->elapsedMatchTime += dt;
 m_fields->remainingMatchTime -= dt;
@@ -458,8 +491,10 @@ void resetLevel() {
 PlayLayer::resetLevel();
 m_fields->localFinished = false; m_fields->matchEnded = false;
 m_fields->elapsedMatchTime = 0.f; m_fields->remainingMatchTime = 600.f;
-if (m_fields->timerLabel) { m_fields->timerLabel->setString("10:00"); m_fields->timerLabel->setColor({255, 255, 255}); }
-if (m_fields->hudLabel && m_fields->matchStarted) m_fields->hudLabel->setVisible(false);
+this->ensureHudLabels();
+m_fields->timerLabel->setString("10:00");
+m_fields->timerLabel->setColor({255, 255, 255});
+if (m_fields->matchStarted) m_fields->hudLabel->setVisible(false);
 for (auto& [id, vis] : m_fields->visuals) {
 if (vis.regularTrail) vis.regularTrail->reset();
 if (vis.waveTrail) vis.waveTrail->stopStroke();
@@ -476,22 +511,27 @@ static LayerRouter* create(VersusLayer* t) { auto r = new LayerRouter(); r->targ
 };
 class VersusLayer : public CCLayer {
 public:
-    CCNode* m_lobbyContainer = nullptr;
-    CCNode* m_roomsContainer = nullptr;
-    CCNode* m_emptyContainer = nullptr;
-    CCNode* m_createRoomContainer = nullptr;
-    CCNode* m_levelPickerContainer = nullptr;
-    CCNode* m_roomLobbyContainer = nullptr;
-    CCMenuItemSpriteExtra* m_backBtn = nullptr;
-    TextInput* m_roomNameInput = nullptr;
-    CCLabelBMFont* m_chooseLevelLabel = nullptr;
-    CCLabelBMFont* m_maxPlayersLabel = nullptr;
-    CCLabelBMFont* m_privacyLabel = nullptr;
-    CCLabelBMFont* m_createErrorLabel = nullptr;
-    LayerRouter* m_router = nullptr;
-int m_levelPage = 0, m_selectedLevelID = 1, m_maxPlayers = 100;
-bool m_isPublic = true, m_hasChosenLevel = false, m_hasCreatedRoom = false;
-std::string m_selectedLevelName = "Stereo Madness", m_createdRoomTitle = "";
+CCNode* m_lobbyContainer = nullptr;
+CCNode* m_roomsContainer = nullptr;
+CCNode* m_emptyContainer = nullptr;
+CCNode* m_createRoomContainer = nullptr;
+CCNode* m_levelPickerContainer = nullptr;
+CCNode* m_roomLobbyContainer = nullptr;
+CCMenuItemSpriteExtra* m_backBtn = nullptr;
+TextInput* m_roomNameInput = nullptr;
+TextInput* m_maxPlayersInput = nullptr;
+CCLabelBMFont* m_chooseLevelLabel = nullptr;
+CCLabelBMFont* m_privacyLabel = nullptr;
+CCLabelBMFont* m_createErrorLabel = nullptr;
+LayerRouter* m_router = nullptr;
+int m_levelPage = 0;
+int m_selectedLevelID = 1;
+int m_maxPlayers = 100;
+bool m_isPublic = true;
+bool m_hasChosenLevel = false;
+bool m_hasCreatedRoom = false;
+std::string m_selectedLevelName = "Stereo Madness";
+std::string m_createdRoomTitle = "";
 LevelList m_mainLevels = {
 {1,"Stereo Madness"},{2,"Back On Track"},{3,"Polargeist"},{4,"Dry Out"},{5,"Base After Base"},
 {6,"Can't Let Go"},{7,"Jumper"},{8,"Time Machine"},{9,"Cycles"},{10,"xStep"},{11,"Clutterfunk"},
@@ -526,14 +566,23 @@ m_createRoomContainer->addChild(panel);
 m_roomNameInput = TextInput::create(320.f, "ENTER YOUR ROOM NAME");
 m_roomNameInput->setPosition({s.width / 2.f, s.height / 2.f + 80.f});
 m_createRoomContainer->addChild(m_roomNameInput);
+auto maxTitle = CCLabelBMFont::create("MAX PLAYERS:", "goldFont.fnt");
+maxTitle->setScale(0.45f);
+maxTitle->setPosition({s.width / 2.f - 115.f, s.height / 2.f - 30.f});
+m_createRoomContainer->addChild(maxTitle);
+m_maxPlayersInput = TextInput::create(110.f, "100");
+m_maxPlayersInput->setString("100");
+m_maxPlayersInput->setCommonFilter(CommonFilter::Uint);
+m_maxPlayersInput->setMaxCharCount(3);
+m_maxPlayersInput->setPosition({s.width / 2.f - 115.f, s.height / 2.f - 58.f});
+m_createRoomContainer->addChild(m_maxPlayersInput);
 auto menu = CCMenu::create(); menu->setPosition({0.f, 0.f}); m_createRoomContainer->addChild(menu);
 menu->addChild(makeBoxBtn({280.f, 36.f}, "CHOOSE LEVEL", 3, {s.width / 2.f, s.height / 2.f + 15.f}, &m_chooseLevelLabel));
-menu->addChild(makeBoxBtn({110.f, 34.f}, "100", 4, {s.width / 2.f - 130.f, s.height / 2.f - 55.f}, &m_maxPlayersLabel));
-menu->addChild(makeBoxBtn({130.f, 34.f}, "PUBLIC", 5, {s.width / 2.f + 120.f, s.height / 2.f - 55.f}, &m_privacyLabel));
-menu->addChild(makeBtn(ButtonSprite::create("CREATE", 130, true, "bigFont.fnt", "GJ_button_01.png", 36.f, 0.7f), 6, {s.width / 2.f, s.height / 2.f - 95.f}));
+menu->addChild(makeBoxBtn({130.f, 34.f}, "PUBLIC", 5, {s.width / 2.f + 115.f, s.height / 2.f - 55.f}, &m_privacyLabel));
+menu->addChild(makeBtn(ButtonSprite::create("CREATE", 130, true, "bigFont.fnt", "GJ_button_01.png", 36.f, 0.7f), 6, {s.width / 2.f, s.height / 2.f - 98.f}));
 m_createErrorLabel = CCLabelBMFont::create("", "bigFont.fnt");
 m_createErrorLabel->setColor({255, 80, 80}); m_createErrorLabel->setScale(0.38f);
-m_createErrorLabel->setPosition({s.width / 2.f, s.height / 2.f - 122.f}); m_createErrorLabel->setVisible(false);
+m_createErrorLabel->setPosition({s.width / 2.f, s.height / 2.f - 124.f}); m_createErrorLabel->setVisible(false);
 m_createRoomContainer->addChild(m_createErrorLabel);
 this->addChild(m_createRoomContainer, 5);
 }
@@ -560,8 +609,8 @@ void rebuildActiveRoomLobby() {
 auto s = CCDirector::sharedDirector()->getWinSize();
 m_roomLobbyContainer->removeAllChildrenWithCleanup(true);
 m_roomLobbyContainer->addChild(createCleanStripedBG(s), -1);
-auto title = CCLabelBMFont::create("MULTIPLAYER", "bigFont.fnt");
-title->setScale(0.75f); title->setPosition({s.width / 2.f, s.height - 25.f}); m_roomLobbyContainer->addChild(title);
+auto title = CCLabelBMFont::create(fmt::format("{} (MAX {})", m_createdRoomTitle, m_maxPlayers).c_str(), "bigFont.fnt");
+title->setScale(0.65f); title->setPosition({s.width / 2.f, s.height - 25.f}); m_roomLobbyContainer->addChild(title);
 auto panel = CCScale9Sprite::create("GJ_square01.png");
 panel->setContentSize({360.f, 220.f}); panel->setPosition({s.width / 2.f - 15.f, s.height / 2.f - 10.f});
 m_roomLobbyContainer->addChild(panel);
@@ -596,8 +645,8 @@ icon->setColor(gm->colorForIdx(gm->getPlayerColor())); icon->setSecondColor(gm->
 icon->setPosition({42.f, 34.f}); icon->setScale(1.1f); card->addChild(icon);
 auto nLbl = CCLabelBMFont::create(titleText.c_str(), "bigFont.fnt");
 nLbl->setColor({0, 0, 0}); nLbl->setScale(0.55f); nLbl->setAnchorPoint({0.f, 0.5f}); nLbl->setPosition({82.f, 44.f}); card->addChild(nLbl);
-auto lLbl = CCLabelBMFont::create(fmt::format("Level: {}", m_selectedLevelName).c_str(), "goldFont.fnt");
-lLbl->setScale(0.5f); lLbl->setAnchorPoint({0.f, 0.5f}); lLbl->setPosition({82.f, 20.f}); card->addChild(lLbl);
+auto lLbl = CCLabelBMFont::create(fmt::format("Level: {} | Max: {}", m_selectedLevelName, m_maxPlayers).c_str(), "goldFont.fnt");
+lLbl->setScale(0.45f); lLbl->setAnchorPoint({0.f, 0.5f}); lLbl->setPosition({82.f, 20.f}); card->addChild(lLbl);
 auto menu = CCMenu::create(); menu->setPosition({0.f, 0.f}); m_roomsContainer->addChild(menu);
 menu->addChild(makeBtn(card, 11, {s.width / 2.f, s.height * 0.55f}));
 }
@@ -643,14 +692,18 @@ switch (tag) {
 case 1: hideAllViews(); if (!m_hasCreatedRoom) m_emptyContainer->setVisible(true); else { rebuildRoomList(); m_roomsContainer->setVisible(true); } break;
 case 2: if (m_createErrorLabel) m_createErrorLabel->setVisible(false); hideAllViews(); m_createRoomContainer->setVisible(true); break;
 case 3: if (m_createErrorLabel) m_createErrorLabel->setVisible(false); hideAllViews(); m_levelPage = 0; rebuildLevelPickerPage(); m_levelPickerContainer->setVisible(true); break;
-case 4: m_maxPlayers = (m_maxPlayers == 100) ? 50 : 100; if (m_maxPlayersLabel) m_maxPlayersLabel->setString(fmt::format("{}", m_maxPlayers).c_str()); break;
 case 5: m_isPublic = !m_isPublic; if (m_privacyLabel) m_privacyLabel->setString(m_isPublic ? "PUBLIC" : "PRIVATE"); break;
 case 6: {
 std::string enteredName = m_roomNameInput ? std::string(m_roomNameInput->getString()) : "";
-if (enteredName.empty() || !m_hasChosenLevel) {
-m_createErrorLabel->setString(enteredName.empty() ? "ENTER A ROOM NAME!" : "CHOOSE A LEVEL FIRST!");
+std::string maxStr = m_maxPlayersInput ? std::string(m_maxPlayersInput->getString()) : "100";
+int parsedMax = maxStr.empty() ? 100 : std::atoi(maxStr.c_str());
+if (enteredName.empty() || !m_hasChosenLevel || parsedMax < 2) {
+if (enteredName.empty()) m_createErrorLabel->setString("ENTER A ROOM NAME!");
+else if (!m_hasChosenLevel) m_createErrorLabel->setString("CHOOSE A LEVEL FIRST!");
+else m_createErrorLabel->setString("MAX PLAYERS MUST BE AT LEAST 2!");
 m_createErrorLabel->setVisible(true); return;
 }
+m_maxPlayers = parsedMax;
 m_createErrorLabel->setVisible(false); m_hasCreatedRoom = true; m_createdRoomTitle = enteredName; g_activeRoomId = enteredName;
 if (m_backBtn) m_backBtn->setVisible(false); hideAllViews(); rebuildActiveRoomLobby(); m_roomLobbyContainer->setVisible(true); break;
 }
@@ -659,7 +712,9 @@ case 8: { g_isMultiplayerMatch = true; auto lvl = GameLevelManager::sharedState(
 case 9: if (m_backBtn) m_backBtn->setVisible(true); hideAllViews(); m_createRoomContainer->setVisible(true); break;
 case 10:
 m_hasCreatedRoom = false; m_hasChosenLevel = false;
-if (m_roomNameInput) m_roomNameInput->setString(""); if (m_chooseLevelLabel) m_chooseLevelLabel->setString("CHOOSE LEVEL");
+if (m_roomNameInput) m_roomNameInput->setString("");
+if (m_maxPlayersInput) m_maxPlayersInput->setString("100");
+if (m_chooseLevelLabel) m_chooseLevelLabel->setString("CHOOSE LEVEL");
 if (m_backBtn) m_backBtn->setVisible(true); hideAllViews(); m_lobbyContainer->setVisible(true); break;
 case 11: g_activeRoomId = m_createdRoomTitle; if (m_backBtn) m_backBtn->setVisible(false); hideAllViews(); rebuildActiveRoomLobby(); m_roomLobbyContainer->setVisible(true); break;
 case 12: onBack(); break;
