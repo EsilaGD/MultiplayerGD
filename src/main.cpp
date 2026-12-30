@@ -476,12 +476,19 @@ static LayerRouter* create(VersusLayer* t) { auto r = new LayerRouter(); r->targ
 };
 class VersusLayer : public CCLayer {
 public:
-CCNode *m_lobbyContainer = nullptr, *m_roomsContainer = nullptr, *m_emptyContainer = nullptr;
-CCNode *m_createRoomContainer = nullptr, m_levelPickerContainer = nullptr, m_roomLobbyContainer = nullptr;
-CCMenuItemSpriteExtra m_backBtn = nullptr;
-TextInput m_roomNameInput = nullptr;
-CCLabelBMFont *m_chooseLevelLabel = nullptr, *m_maxPlayersLabel = nullptr, *m_privacyLabel = nullptr, m_createErrorLabel = nullptr;
-LayerRouter m_router = nullptr;
+    CCNode* m_lobbyContainer = nullptr;
+    CCNode* m_roomsContainer = nullptr;
+    CCNode* m_emptyContainer = nullptr;
+    CCNode* m_createRoomContainer = nullptr;
+    CCNode* m_levelPickerContainer = nullptr;
+    CCNode* m_roomLobbyContainer = nullptr;
+    CCMenuItemSpriteExtra* m_backBtn = nullptr;
+    TextInput* m_roomNameInput = nullptr;
+    CCLabelBMFont* m_chooseLevelLabel = nullptr;
+    CCLabelBMFont* m_maxPlayersLabel = nullptr;
+    CCLabelBMFont* m_privacyLabel = nullptr;
+    CCLabelBMFont* m_createErrorLabel = nullptr;
+    LayerRouter* m_router = nullptr;
 int m_levelPage = 0, m_selectedLevelID = 1, m_maxPlayers = 100;
 bool m_isPublic = true, m_hasChosenLevel = false, m_hasCreatedRoom = false;
 std::string m_selectedLevelName = "Stereo Madness", m_createdRoomTitle = "";
