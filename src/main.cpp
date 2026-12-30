@@ -690,4 +690,5 @@ auto mpBtn = CCMenuItemSpriteExtra::create(btnSpr, m_fields->handler, menu_selec
 mpBtn->setID("multiplayer-button"_spr);
 if (auto bm = typeinfo_cast<CCMenu*>(this->getChildByID("bottom-menu"))) { bm->addChild(mpBtn); bm->updateLayout(); }
 return true;
-
+}
+};
