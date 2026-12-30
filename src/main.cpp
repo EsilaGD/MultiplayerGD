@@ -301,36 +301,41 @@ bool opponentReady = data["opponentConnected"].asBool().unwrapOr(false);
 if (opponentReady) {
 this->onOpponentConnected();
 if (m_fields->opponentIcon && data.contains("opponent")) {
-float ox = static_cast(data["opponent"]["x"].asDouble().unwrapOr(0.0));
-float oy = static_cast(data["opponent"]["y"].asDouble().unwrapOr(0.0));
-float orot = static_cast(data["opponent"]["rotation"].asDouble().unwrapOr(0.0));
-m_fields->opponentIcon->setPosition({ ox, oy });
-m_fields->opponentIcon->setRotation(orot);
+    float ox = static_cast<float>(data["opponent"]["x"].asDouble().unwrapOr(0.0));
+    float oy = static_cast<float>(data["opponent"]["y"].asDouble().unwrapOr(0.0));
+    float orot = static_cast<float>(data["opponent"]["rotation"].asDouble().unwrapOr(0.0));
+    m_fields->opponentIcon->setPosition({ ox, oy });
+    m_fields->opponentIcon->setRotation(orot);
 }
 }
 }
 );
 }
+
 void postUpdate(float dt) {
-PlayLayer::postUpdate(dt);
-if (!g_isMultiplayer || m_fields->isWaitingForPlayer) return;
-// Count down 10-minute match timer
-m_fields->matchTimeRemaining -= dt;
-if (m_fields->matchTimeRemaining <= 0.0f) {
-m_fields->matchTimeRemaining = 0.0f;
-if (m_fields->timerLabel) {
-m_fields->timerLabel->setString("00:00");
+    PlayLayer::postUpdate(dt);
+
+    if (!g_isMultiplayer || m_fields->isWaitingForPlayer) return;
+
+    // Count down 10-minute match timer
+    m_fields->matchTimeRemaining -= dt;
+    if (m_fields->matchTimeRemaining <= 0.0f) {
+        m_fields->matchTimeRemaining = 0.0f;
+        if (m_fields->timerLabel) {
+            m_fields->timerLabel->setString("00:00");
+        }
+        this->onQuit();
+        return;
+    }
+
+    if (m_fields->timerLabel) {
+        int totalSecs = static_cast<int>(std::ceil(m_fields->matchTimeRemaining));
+        int mins = totalSecs / 60;
+        int secs = totalSecs % 60;
+        m_fields->timerLabel->setString(fmt::format("{:02}:{:02}", mins, secs).c_str());
+    }
 }
-this->onQuit();
-return;
-}
-if (m_fields->timerLabel) {
-int totalSecs = static_cast(std::ceil(m_fields->matchTimeRemaining));
-int mins = totalSecs / 60;
-int secs = totalSecs % 60;
-m_fields->timerLabel->setString(fmt::format("{:02}:{:02}", mins, secs).c_str());
-}
-}
+
 void onQuit() {
 if (g_isMultiplayer) {
 CCDirector::sharedDirector()->getScheduler()->unscheduleSelector(
