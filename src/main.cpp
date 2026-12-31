@@ -30,7 +30,7 @@ protected:
         if (!CCLayer::init()) return false;
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
-        
+
         // Background
         auto bg = CCSprite::create("MultiplayerBG.png"_spr);
         if (bg) {
@@ -40,24 +40,18 @@ protected:
             this->addChild(bg, -1);
         }
 
-            bg->setScaleY(winSize.height / bg->getContentSize().height);
-            this->addChild(bg, -1);
-        }
-
         // Top-left Back Button
         auto backSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
         auto backBtn = CCMenuItemSpriteExtra::create(
             backSpr, this, menu_selector(VersusLayer::onBack)
-        // Create Room Button
-        auto createSpr = CCSprite::create("Createbutton.png"_spr);
-        auto createBtn = CCMenuItemSpriteExtra::create(
-
+        );
+        auto topMenu = CCMenu::create();
+        topMenu->setPosition({ 25.f, winSize.height - 25.f });
         topMenu->addChild(backBtn);
         this->addChild(topMenu, 10);
 
         // Create Room Button
-        auto createSpr = CCSprite::createWithSpriteFrameName("Createbutton.png"_spr);
-        if (!createSpr) createSpr = CCSprite::create("Createbutton.png"_spr);
+        auto createSpr = CCSprite::create("Createbutton.png"_spr);
         auto createBtn = CCMenuItemSpriteExtra::create(
             createSpr, this, menu_selector(VersusLayer::onCreateRoom)
         );
@@ -111,10 +105,11 @@ protected:
 
                 m_statusLabel->setVisible(false);
                 float yOffset = 50.f;
-                    auto playSpr = CCSprite::create("Playbutton.png"_spr);
+                for (auto& room : rooms.asArray().unwrap()) {
+                    std::string rId = room["id"].asString().unwrapOr("room");
+                    int levelId = static_cast<int>(room["levelId"].asInt().unwrapOr(1));
 
-                    auto playSpr = CCSprite::createWithSpriteFrameName("Playbutton.png"_spr);
-                    if (!playSpr) playSpr = CCSprite::create("Playbutton.png"_spr);
+                    auto playSpr = CCSprite::create("Playbutton.png"_spr);
 
                     auto joinBtn = CCMenuItemSpriteExtra::create(
                         playSpr, this, menu_selector(VersusLayer::onJoinRoom)
@@ -265,12 +260,14 @@ class $modify(MyPlayLayer, PlayLayer) {
     void pauseGame(bool p0) {
         if (g_isMultiplayer && m_fields->isWaitingForPlayer) return;
         PlayLayer::pauseGame(p0);
-}
-void onOpponentConnected() {
-if (!m_fields->isWaitingForPlayer) return;
-m_fields->isWaitingForPlayer = false;
-if (m_fields->waitLabel) m_fields->waitLabel->setVisible(false);
-if (m_fields->timerLabel) m_fields->timerLabel->setVisible(true);
+    }
+
+    void onOpponentConnected() {
+        if (!m_fields->isWaitingForPlayer) return;
+
+        m_fields->isWaitingForPlayer = false;
+        if (m_fields->waitLabel) m_fields->waitLabel->setVisible(false);
+        if (m_fields->timerLabel) m_fields->timerLabel->setVisible(true);
 if (m_fields->opponentIcon) m_fields->opponentIcon->setVisible(true);
 // Unfreeze Level & Start 10-Minute Match
 this->resumeSchedulerAndActions();
@@ -303,41 +300,36 @@ bool opponentReady = data["opponentConnected"].asBool().unwrapOr(false);
 if (opponentReady) {
 this->onOpponentConnected();
 if (m_fields->opponentIcon && data.contains("opponent")) {
-    float ox = static_cast<float>(data["opponent"]["x"].asDouble().unwrapOr(0.0));
-    float oy = static_cast<float>(data["opponent"]["y"].asDouble().unwrapOr(0.0));
-    float orot = static_cast<float>(data["opponent"]["rotation"].asDouble().unwrapOr(0.0));
-    m_fields->opponentIcon->setPosition({ ox, oy });
-    m_fields->opponentIcon->setRotation(orot);
+float ox = static_cast(data["opponent"]["x"].asDouble().unwrapOr(0.0));
+float oy = static_cast(data["opponent"]["y"].asDouble().unwrapOr(0.0));
+float orot = static_cast(data["opponent"]["rotation"].asDouble().unwrapOr(0.0));
+m_fields->opponentIcon->setPosition({ ox, oy });
+m_fields->opponentIcon->setRotation(orot);
 }
 }
 }
 );
 }
-
 void postUpdate(float dt) {
-    PlayLayer::postUpdate(dt);
-
-    if (!g_isMultiplayer || m_fields->isWaitingForPlayer) return;
-
-    // Count down 10-minute match timer
-    m_fields->matchTimeRemaining -= dt;
-    if (m_fields->matchTimeRemaining <= 0.0f) {
-        m_fields->matchTimeRemaining = 0.0f;
-        if (m_fields->timerLabel) {
-            m_fields->timerLabel->setString("00:00");
-        }
-        this->onQuit();
-        return;
-    }
-
-    if (m_fields->timerLabel) {
-        int totalSecs = static_cast<int>(std::ceil(m_fields->matchTimeRemaining));
-        int mins = totalSecs / 60;
-        int secs = totalSecs % 60;
-        m_fields->timerLabel->setString(fmt::format("{:02}:{:02}", mins, secs).c_str());
-    }
+PlayLayer::postUpdate(dt);
+if (!g_isMultiplayer || m_fields->isWaitingForPlayer) return;
+// Count down 10-minute match timer
+m_fields->matchTimeRemaining -= dt;
+if (m_fields->matchTimeRemaining <= 0.0f) {
+m_fields->matchTimeRemaining = 0.0f;
+if (m_fields->timerLabel) {
+m_fields->timerLabel->setString("00:00");
 }
-
+this->onQuit();
+return;
+}
+if (m_fields->timerLabel) {
+int totalSecs = static_cast(std::ceil(m_fields->matchTimeRemaining));
+int mins = totalSecs / 60;
+int secs = totalSecs % 60;
+m_fields->timerLabel->setString(fmt::format("{:02}:{:02}", mins, secs).c_str());
+}
+}
 void onQuit() {
 if (g_isMultiplayer) {
 CCDirector::sharedDirector()->getScheduler()->unscheduleSelector(
@@ -351,12 +343,12 @@ PlayLayer::onQuit();
 // =========================================================
 // MAIN MENU HOOK: ADD MULTIPLAYER BUTTON
 // =========================================================
-auto mpSpr = CCSprite::create("MainMenuButton.png"_spr);
-
+class $modify(MyMenuLayer, MenuLayer) {
+bool init() {
+if (!MenuLayer::init()) return false;
 auto menu = this->getChildByID("bottom-menu");
 if (menu) {
-auto mpSpr = CCSprite::createWithSpriteFrameName("MainMenuButton.png"_spr);
-if (!mpSpr) mpSpr = CCSprite::create("MainMenuButton.png"_spr);
+auto mpSpr = CCSprite::create("MainMenuButton.png"_spr);
 auto mpBtn = CCMenuItemSpriteExtra::create(
 mpSpr, this, menu_selector(MyMenuLayer::onMultiplayer)
 );
