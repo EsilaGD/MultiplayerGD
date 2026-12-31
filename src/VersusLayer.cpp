@@ -8,11 +8,14 @@ using namespace geode::prelude;
 // =========================================================
 // 1. MAIN LEVEL SELECTOR POPUP (Stereo Madness -> Dash)
 // =========================================================
-class LevelSelectPopup : public geode::Popup<> {
+class LevelSelectPopup : public geode::Popup {
 protected:
     std::function<void(int, std::string)> m_onSelect;
 
-    bool setup() override {
+    bool init(std::function<void(int, std::string)> cb) {
+        if (!Popup::init(300.f, 230.f)) return false;
+
+        m_onSelect = std::move(cb);
         this->setTitle("Choose Level");
 
         static const std::vector<std::pair<int, std::string>> kMainLevels = {
@@ -87,8 +90,7 @@ protected:
 public:
     static LevelSelectPopup* create(std::function<void(int, std::string)> cb) {
         auto ret = new LevelSelectPopup();
-        ret->m_onSelect = std::move(cb);
-        if (ret && ret->initAnchored(300.f, 230.f)) {
+        if (ret && ret->init(std::move(cb))) {
             ret->autorelease();
             return ret;
         }
@@ -100,7 +102,7 @@ public:
 // =========================================================
 // 2. CREATE ROOM POPUP (Your Exact Brown Box Design)
 // =========================================================
-class CreateRoomPopup : public geode::Popup<> {
+class CreateRoomPopup : public geode::Popup {
 protected:
     geode::TextInput* m_nameInput = nullptr;
     geode::TextInput* m_maxPlayersInput = nullptr;
@@ -108,7 +110,9 @@ protected:
     CCLabelBMFont* m_privacyLabel = nullptr;
     async::TaskHolder<web::WebResponse> m_createHolder;
 
-    bool setup() override {
+    bool init() {
+        if (!Popup::init(330.f, 220.f)) return false;
+
         auto& mp = MultiplayerState::get();
         mp.selectedLevelId = 1;
         mp.maxPlayers = 100;
@@ -243,7 +247,7 @@ protected:
 public:
     static CreateRoomPopup* create() {
         auto ret = new CreateRoomPopup();
-        if (ret && ret->initAnchored(330.f, 220.f)) {
+        if (ret && ret->init()) {
             ret->autorelease();
             return ret;
         }
@@ -268,8 +272,7 @@ bool RoomLobbyLayer::init() {
         bg->setScaleY(winSize.height / bg->getContentSize().height);
         this->addChild(bg, -1);
     }
-
-    // Header "MULTIPLAYER"
+// Header "MULTIPLAYER"
 auto title = CCLabelBMFont::create("MULTIPLAYER", "bigFont.fnt");
 title->setPosition({ winSize.width / 2, winSize.height - 24.f });
 title->setScale(0.75f);
@@ -460,43 +463,3 @@ auto scene = CCScene::create();
 scene->addChild(VersusLayer::create());
 return scene;
 }
-
----
-
-### 3. Keep `src/main.cpp` Tiny & Clean
-Now `src/main.cpp` only needs to hook `MenuLayer` and open `VersusLayer::scene()` with a properly sized `MainMenuButton.png`:
-
-```cpp
-#include <Geode/Geode.hpp>
-#include <Geode/modify/MenuLayer.hpp>
-#include "VersusLayer.hpp"
-
-using namespace geode::prelude;
-
-class $modify(MyMenuLayer, MenuLayer) {
-    bool init() {
-        if (!MenuLayer::init()) return false;
-
-        auto menu = this->getChildByID("bottom-menu");
-        if (menu) {
-            auto mpSpr = CCSprite::create("MainMenuButton.png"_spr);
-            if (mpSpr) limitNodeSize(mpSpr, { 45.f, 45.f }, 1.f, 0.1f);
-
-            auto mpBtn = CCMenuItemSpriteExtra::create(
-                mpSpr, this, menu_selector(MyMenuLayer::onMultiplayer)
-            );
-            mpBtn->setID("multiplayer-button");
-            menu->addChild(mpBtn);
-            menu->updateLayout();
-        }
-        return true;
-    }
-
-    void onMultiplayer(CCObject*) {
-        auto musicPath = (Mod::get()->getResourcesDir() / "MultiplayerMusic.mp3").string();
-        FMODAudioEngine::sharedEngine()->playMusic(musicPath, true, 0.5f, 0);
-        CCDirector::sharedDirector()->replaceScene(
-            CCTransitionFade::create(0.4f, VersusLayer::scene())
-        );
-    }
-};
