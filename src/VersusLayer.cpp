@@ -132,37 +132,23 @@ public:
             return ret;
         }
         CC_SAFE_DELETE(ret);
-        return nullptr;
-    }
-};
+    // Large Brown Panel
+    auto panel = cocos2d::extension::CCScale9Sprite::create("GJ_square01.png");
+    panel->setContentSize({ 340.f, 235.f });
+    panel->setPosition(winSize / 2);
+    this->addChild(panel, 1);
 
-// =========================================================
-// 2. CREATE ROOM POPUP (Hides Versus Icon While Open!)
-// =========================================================
-class CreateRoomPopup : public geode::Popup {
-protected:
-    geode::TextInput* m_nameInput = nullptr;
-    geode::TextInput* m_maxPlayersInput = nullptr;
-    CCLabelBMFont* m_levelBtnLabel = nullptr;
-    CCLabelBMFont* m_privacyLabel = nullptr;
-    async::TaskHolder<web::WebResponse> m_createHolder;
-    std::function<void()> m_onDismissed;
+    // Green X Close Button on Top-Left Corner of the Brown Panel
+    auto closeSpr = CCSprite::createWithSpriteFrameName("GJ_closeBtn_001.png");
+    closeSpr->setScale(0.85f);
+    auto backBtn = CCMenuItemSpriteExtra::create(
+        closeSpr, this, menu_selector(CreateRoomLayer::onBack)
+    );
+    backBtn->setPosition({
+        winSize.width / 2 - 170.f,
+        winSize.height / 2 + 117.5f
+    });
 
-    bool init(std::function<void()> onDismissed) {
-        if (!Popup::init(330.f, 220.f)) return false;
-
-        m_onDismissed = std::move(onDismissed);
-
-        auto& mp = MultiplayerState::get();
-        mp.selectedLevelId = 1;
-        mp.maxPlayers = 100;
-        mp.isPublic = true;
-
-        m_nameInput = geode::TextInput::create(240.f, "ENTER YOUR ROOM NAME", "bigFont.fnt");
-        m_nameInput->setPosition({ m_size.width / 2, m_size.height - 45.f });
-        m_mainLayer->addChild(m_nameInput);
-
-        auto lvlBg = cocos2d::extension::CCScale9Sprite::create("square02b_001.png");
         lvlBg->setColor({ 40, 20, 10 });
         lvlBg->setContentSize({ 210.f, 34.f });
         m_levelBtnLabel = CCLabelBMFont::create("CHOOSE LEVEL", "goldFont.fnt");
