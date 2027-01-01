@@ -588,7 +588,7 @@ CCTransitionFade::create(0.4f, PublicRoomsLayer::scene())
 void VersusLayer::onCreate(CCObject*) {
 // Disable Versus icon while Create Room is open; restore it if closed without creating
 this->setVersusIconVisible(false);
-CreateRoomPopup::create(this {
+CreateRoomPopup::create([this]() {
 this->setVersusIconVisible(true);
 })->show();
 }
