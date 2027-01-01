@@ -3,7 +3,6 @@
 
 using namespace geode::prelude;
 
-// Helper to create the clean gradient background (without the Versus globe/swords icon)
 static CCLayerGradient* createCleanGradientBG() {
     auto bg = CCLayerGradient::create({ 0, 215, 255, 255 }, { 125, 0, 255, 255 });
     bg->setVector({ 0.f, -1.f });
@@ -132,6 +131,25 @@ public:
             return ret;
         }
         CC_SAFE_DELETE(ret);
+        return nullptr;
+    }
+};
+
+// =========================================================
+// 2. FULL-SCREEN CREATE ROOM LAYER (With Green X Button!)
+// =========================================================
+bool CreateRoomLayer::init() {
+    if (!CCLayer::init()) return false;
+
+    auto winSize = CCDirector::sharedDirector()->getWinSize();
+    auto& mp = MultiplayerState::get();
+    mp.selectedLevelId = 1;
+    mp.maxPlayers = 100;
+    mp.isPublic = true;
+
+    // Clean Gradient Background (No Versus Icon, No Faded Buttons!)
+    this->addChild(createCleanGradientBG(), -1);
+
     // Large Brown Panel
     auto panel = cocos2d::extension::CCScale9Sprite::create("GJ_square01.png");
     panel->setContentSize({ 340.f, 235.f });
@@ -149,103 +167,119 @@ public:
         winSize.height / 2 + 117.5f
     });
 
-        lvlBg->setColor({ 40, 20, 10 });
-        lvlBg->setContentSize({ 210.f, 34.f });
-        m_levelBtnLabel = CCLabelBMFont::create("CHOOSE LEVEL", "goldFont.fnt");
-        m_levelBtnLabel->setScale(0.5f);
-        m_levelBtnLabel->setPosition(lvlBg->getContentSize() / 2);
-        lvlBg->addChild(m_levelBtnLabel);
+    // Room Name Input Bar
+    m_nameInput = geode::TextInput::create(260.f, "ENTER YOUR ROOM NAME", "bigFont.fnt");
+    m_nameInput->setPosition({ winSize.width / 2, winSize.height / 2 + 72.f });
+    this->addChild(m_nameInput, 5);
 
-        auto lvlBtn = CCMenuItemSpriteExtra::create(
-            lvlBg, this, menu_selector(CreateRoomPopup::onOpenLevelList)
-        );
-        lvlBtn->setPosition({ 0.f, 18.f });
+    // CHOOSE LEVEL Bar
+    auto lvlBg = cocos2d::extension::CCScale9Sprite::create("square02b_001.png");
+    lvlBg->setColor({ 35, 15, 5 });
+    lvlBg->setContentSize({ 235.f, 34.f });
+    m_levelBtnLabel = CCLabelBMFont::create("CHOOSE LEVEL", "goldFont.fnt");
+    m_levelBtnLabel->setScale(0.55f);
+    m_levelBtnLabel->setPosition(lvlBg->getContentSize() / 2);
+    lvlBg->addChild(m_levelBtnLabel);
 
-        m_maxPlayersInput = geode::TextInput::create(95.f, "100", "goldFont.fnt");
-        m_maxPlayersInput->setString("100");
-        m_maxPlayersInput->setFilter("0123456789");
-        m_maxPlayersInput->setPosition({ m_size.width / 2 - 75.f, m_size.height / 2 - 28.f });
-        m_mainLayer->addChild(m_maxPlayersInput);
+    auto lvlBtn = CCMenuItemSpriteExtra::create(
+        lvlBg, this, menu_selector(CreateRoomLayer::onOpenLevelList)
+    );
+    lvlBtn->setPosition({ winSize.width / 2, winSize.height / 2 + 16.f });
 
-        auto privBg = cocos2d::extension::CCScale9Sprite::create("square02b_001.png");
-        privBg->setColor({ 40, 20, 10 });
-        privBg->setContentSize({ 95.f, 30.f });
-        m_privacyLabel = CCLabelBMFont::create("PUBLIC", "goldFont.fnt");
-        m_privacyLabel->setScale(0.45f);
-        m_privacyLabel->setPosition(privBg->getContentSize() / 2);
-        privBg->addChild(m_privacyLabel);
+    // Max Players Input (100)
+    m_maxPlayersInput = geode::TextInput::create(105.f, "100", "goldFont.fnt");
+    m_maxPlayersInput->setString("100");
+    m_maxPlayersInput->setFilter("0123456789");
+    m_maxPlayersInput->setPosition({ winSize.width / 2 - 88.f, winSize.height / 2 - 38.f });
+    this->addChild(m_maxPlayersInput, 5);
 
-        auto privBtn = CCMenuItemSpriteExtra::create(
-            privBg, this, menu_selector(CreateRoomPopup::onTogglePrivacy)
-        );
-        privBtn->setPosition({ 75.f, -28.f });
+    // PUBLIC / PRIVATE Toggle
+    auto privBg = cocos2d::extension::CCScale9Sprite::create("square02b_001.png");
+    privBg->setColor({ 35, 15, 5 });
+    privBg->setContentSize({ 105.f, 32.f });
+    m_privacyLabel = CCLabelBMFont::create("PUBLIC", "goldFont.fnt");
+    m_privacyLabel->setScale(0.5f);
+    m_privacyLabel->setPosition(privBg->getContentSize() / 2);
+    privBg->addChild(m_privacyLabel);
 
-        auto createSpr = ButtonSprite::create("CREATE", 110, true, "bigFont.fnt", "GJ_button_01.png", 36.f, 0.7f);
-        auto createBtn = CCMenuItemSpriteExtra::create(
-            createSpr, this, menu_selector(CreateRoomPopup::onConfirmCreate)
-        );
-        createBtn->setPosition({ 0.f, -75.f });
+    auto privBtn = CCMenuItemSpriteExtra::create(
+        privBg, this, menu_selector(CreateRoomLayer::onTogglePrivacy)
+    );
+    privBtn->setPosition({ winSize.width / 2 + 88.f, winSize.height / 2 - 38.f });
 
-        auto menu = CCMenu::create();
-        menu->setPosition(m_size / 2);
-        menu->addChild(lvlBtn);
-        menu->addChild(privBtn);
-        menu->addChild(createBtn);
-        m_mainLayer->addChild(menu);
+    // Green CREATE Button at Bottom of Panel
+    auto createSpr = ButtonSprite::create("CREATE", 120, true, "bigFont.fnt", "GJ_button_01.png", 38.f, 0.75f);
+    auto createBtn = CCMenuItemSpriteExtra::create(
+        createSpr, this, menu_selector(CreateRoomLayer::onConfirmCreate)
+    );
+    createBtn->setPosition({ winSize.width / 2, winSize.height / 2 - 86.f });
 
-        return true;
-    }
+    auto menu = CCMenu::create();
+    menu->setPosition({ 0.f, 0.f });
+    menu->addChild(backBtn);
+    menu->addChild(lvlBtn);
+    menu->addChild(privBtn);
+    menu->addChild(createBtn);
+    this->addChild(menu, 10);
 
-    void onClose(CCObject* sender) override {
-        if (m_onDismissed) m_onDismissed();
-        Popup::onClose(sender);
-    }
+    this->setKeypadEnabled(true);
+    return true;
+}
 
-    void onOpenLevelList(CCObject*) {
-        LevelSelectPopup::create([this](int lvlId, std::string name) {
-            MultiplayerState::get().selectedLevelId = lvlId;
-            if (m_levelBtnLabel) {
-                m_levelBtnLabel->setString(name.c_str());
-            }
-        })->show();
-    }
+void CreateRoomLayer::onBack(CCObject*) {
+    CCDirector::sharedDirector()->replaceScene(
+        CCTransitionFade::create(0.35f, VersusLayer::scene())
+    );
+}
 
-    void onTogglePrivacy(CCObject*) {
-        auto& mp = MultiplayerState::get();
-        mp.isPublic = !mp.isPublic;
-        if (m_privacyLabel) {
-            m_privacyLabel->setString(mp.isPublic ? "PUBLIC" : "PRIVATE");
+void CreateRoomLayer::keyBackClicked() {
+    this->onBack(nullptr);
+}
+
+void CreateRoomLayer::onOpenLevelList(CCObject*) {
+    LevelSelectPopup::create([this](int lvlId, std::string name) {
+        MultiplayerState::get().selectedLevelId = lvlId;
+        if (m_levelBtnLabel) {
+            m_levelBtnLabel->setString(name.c_str());
         }
+    })->show();
+}
+
+void CreateRoomLayer::onTogglePrivacy(CCObject*) {
+    auto& mp = MultiplayerState::get();
+    mp.isPublic = !mp.isPublic;
+    if (m_privacyLabel) {
+        m_privacyLabel->setString(mp.isPublic ? "PUBLIC" : "PRIVATE");
+    }
+}
+
+void CreateRoomLayer::onConfirmCreate(CCObject*) {
+    auto& mp = MultiplayerState::get();
+    std::string rName = m_nameInput->getString();
+    mp.roomName = rName.empty() ? "Multiplayer Room" : rName;
+
+    int maxP = geode::utils::numFromString<int>(m_maxPlayersInput->getString()).unwrapOr(100);
+    mp.maxPlayers = std::clamp(maxP, 2, 100);
+    mp.isHost = true;
+    mp.isMultiplayer = true;
+
+    if (mp.playerId.empty()) {
+        mp.playerId = fmt::format("player_{}", rand() % 900000 + 100000);
     }
 
-    void onConfirmCreate(CCObject*) {
-        auto& mp = MultiplayerState::get();
-        std::string rName = m_nameInput->getString();
-        mp.roomName = rName.empty() ? "Multiplayer Room" : rName;
-
-        int maxP = geode::utils::numFromString<int>(m_maxPlayersInput->getString()).unwrapOr(100);
-        mp.maxPlayers = std::clamp(maxP, 2, 100);
-        mp.isHost = true;
-        mp.isMultiplayer = true;
-
-        if (mp.playerId.empty()) {
-            mp.playerId = fmt::format("player_{}", rand() % 900000 + 100000);
-        }
-
-        auto gm = GameManager::sharedState();
-        mp.playersInRoom = {{
-            mp.playerId,
-            gm->m_playerName.empty() ? "EsilaGD" : gm->m_playerName,
-            gm->getPlayerFrame(),
-            gm->getPlayerColor(),
-            gm->getPlayerColor2()
-        }};
-
-        matjson::Value body = matjson::makeObject({
-            { "playerId", mp.playerId },
-            { "username", mp.playersInRoom[0].username },
-            { "roomName", mp.roomName },
-            { "levelId", mp.selectedLevelId },
+    auto gm = GameManager::sharedState();
+    mp.playersInRoom = {{
+        mp.playerId,
+gm->m_playerName.empty() ? "EsilaGD" : gm->m_playerName,
+gm->getPlayerFrame(),
+gm->getPlayerColor(),
+gm->getPlayerColor2()
+}};
+matjson::Value body = matjson::makeObject({
+{ "playerId", mp.playerId },
+{ "username", mp.playersInRoom[0].username },
+{ "roomName", mp.roomName },
+{ "levelId", mp.selectedLevelId },
 { "maxPlayers", mp.maxPlayers },
 { "isPublic", mp.isPublic }
 });
@@ -253,7 +287,7 @@ web::WebRequest req;
 req.bodyJSON(body);
 m_createHolder.spawn(
 req.post(fmt::format("{}/create", mp.serverUrl)),
-[this](web::WebResponse res) {
+[](web::WebResponse res) {
 auto& mp = MultiplayerState::get();
 if (res.ok() && res.json().isOk()) {
 auto data = res.json().unwrap();
@@ -261,33 +295,33 @@ mp.roomId = data["roomId"].asString().unwrapOr("room_1");
 } else {
 mp.roomId = "local_room";
 }
-Popup::onClose(nullptr);
 CCDirector::sharedDirector()->replaceScene(
 CCTransitionFade::create(0.4f, RoomLobbyLayer::scene())
 );
 }
 );
 }
-public:
-static CreateRoomPopup* create(std::function<void()> onDismissed = nullptr) {
-auto ret = new CreateRoomPopup();
-if (ret && ret->init(std::move(onDismissed))) {
+CreateRoomLayer* CreateRoomLayer::create() {
+auto ret = new CreateRoomLayer();
+if (ret && ret->init()) {
 ret->autorelease();
 return ret;
 }
 CC_SAFE_DELETE(ret);
 return nullptr;
 }
-};
+CCScene* CreateRoomLayer::scene() {
+auto scene = CCScene::create();
+scene->addChild(CreateRoomLayer::create());
+return scene;
+}
 // =========================================================
-// 3. PUBLIC ROOMS SCREEN (When Tapping Play — No Versus Icon!)
+// 3. PUBLIC ROOMS SCREEN (When Tapping Play)
 // =========================================================
 bool PublicRoomsLayer::init() {
 if (!CCLayer::init()) return false;
 auto winSize = CCDirector::sharedDirector()->getWinSize();
-// Clean Gradient Background (Versus Icon Disabled)
 this->addChild(createCleanGradientBG(), -1);
-// Top-Left Back Arrow -> Returns to VersusLayer (With Versus Icon)
 auto backSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
 auto backBtn = CCMenuItemSpriteExtra::create(
 backSpr, this, menu_selector(PublicRoomsLayer::onBack)
@@ -297,7 +331,6 @@ auto topMenu = CCMenu::create();
 topMenu->setPosition({ 0.f, 0.f });
 topMenu->addChild(backBtn);
 this->addChild(topMenu, 10);
-// Status Text
 m_statusLabel = CCLabelBMFont::create("LOADING ROOMS...", "bigFont.fnt");
 m_statusLabel->setPosition(winSize / 2);
 m_statusLabel->setScale(0.55f);
@@ -367,7 +400,7 @@ CCDirector::sharedDirector()->replaceScene(CCTransitionFade::create(0.5f, scene)
 }
 void PublicRoomsLayer::onBack(CCObject*) {
 CCDirector::sharedDirector()->replaceScene(
-CCTransitionFade::create(0.4f, VersusLayer::scene())
+CCTransitionFade::create(0.35f, VersusLayer::scene())
 );
 }
 void PublicRoomsLayer::keyBackClicked() {
@@ -388,12 +421,11 @@ scene->addChild(PublicRoomsLayer::create());
 return scene;
 }
 // =========================================================
-// 4. MULTIPLAYER ROOM LOBBY (Versus Icon Disabled!)
+// 4. MULTIPLAYER ROOM LOBBY
 // =========================================================
 bool RoomLobbyLayer::init() {
 if (!CCLayer::init()) return false;
 auto winSize = CCDirector::sharedDirector()->getWinSize();
-// Clean Gradient Background (Versus Icon Disabled After Creating Room)
 this->addChild(createCleanGradientBG(), -1);
 auto title = CCLabelBMFont::create("MULTIPLAYER", "bigFont.fnt");
 title->setPosition({ winSize.width / 2, winSize.height - 24.f });
@@ -486,13 +518,15 @@ CCDirector::sharedDirector()->replaceScene(CCTransitionFade::create(0.5f, scene)
 }
 }
 void RoomLobbyLayer::onRoomSettings(CCObject*) {
-CreateRoomPopup::create()->show();
+CCDirector::sharedDirector()->replaceScene(
+CCTransitionFade::create(0.35f, CreateRoomLayer::scene())
+);
 }
 void RoomLobbyLayer::onCancelRoom(CCObject*) {
 this->unschedule(schedule_selector(RoomLobbyLayer::pollRoomStatus));
 MultiplayerState::get().leaveRoom();
 CCDirector::sharedDirector()->replaceScene(
-CCTransitionFade::create(0.4f, VersusLayer::scene())
+CCTransitionFade::create(0.35f, VersusLayer::scene())
 );
 }
 RoomLobbyLayer* RoomLobbyLayer::create() {
@@ -515,25 +549,18 @@ return scene;
 bool VersusLayer::init() {
 if (!CCLayer::init()) return false;
 auto winSize = CCDirector::sharedDirector()->getWinSize();
-// Clean Gradient Fallback (Shown when Versus Icon is disabled)
-m_plainBg = createCleanGradientBG();
-m_plainBg->setVisible(false);
-this->addChild(m_plainBg, -2);
-// Background WITH Versus Globe + Crossed Swords Icon
-m_versusBg = CCSprite::create("MultiplayerBG.png"_spr);
-if (m_versusBg) {
-m_versusBg->setPosition(winSize / 2);
-m_versusBg->setScaleX(winSize.width / m_versusBg->getContentSize().width);
-m_versusBg->setScaleY(winSize.height / m_versusBg->getContentSize().height);
-this->addChild(m_versusBg, -1);
+auto bg = CCSprite::create("MultiplayerBG.png"_spr);
+if (bg) {
+bg->setPosition(winSize / 2);
+bg->setScaleX(winSize.width / bg->getContentSize().width);
+bg->setScaleY(winSize.height / bg->getContentSize().height);
+this->addChild(bg, -1);
 }
-// Top-Left Back Arrow
 auto backSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
 auto backBtn = CCMenuItemSpriteExtra::create(
 backSpr, this, menu_selector(VersusLayer::onBack)
 );
 backBtn->setPosition({ 25.f, winSize.height - 25.f });
-// Left-Side Play Button
 auto playSpr = CCSprite::create("Playbutton.png"_spr);
 if (playSpr) {
 playSpr->setScale(125.f / playSpr->getContentSize().width);
@@ -542,7 +569,6 @@ auto playBtn = CCMenuItemSpriteExtra::create(
 playSpr, this, menu_selector(VersusLayer::onPlay)
 );
 playBtn->setPosition({ 115.f, winSize.height / 2 + 36.f });
-// Left-Side Create Button
 auto createSpr = CCSprite::create("Createbutton.png"_spr);
 if (createSpr) {
 createSpr->setScale(125.f / createSpr->getContentSize().width);
@@ -560,29 +586,21 @@ this->addChild(menu, 10);
 this->setKeypadEnabled(true);
 return true;
 }
-void VersusLayer::setVersusIconVisible(bool visible) {
-if (m_versusBg) m_versusBg->setVisible(visible);
-if (m_plainBg) m_plainBg->setVisible(!visible);
-}
 void VersusLayer::onPlay(CCObject*) {
-// Disable Versus icon and open Public Rooms screen
-this->setVersusIconVisible(false);
 CCDirector::sharedDirector()->replaceScene(
-CCTransitionFade::create(0.4f, PublicRoomsLayer::scene())
+CCTransitionFade::create(0.35f, PublicRoomsLayer::scene())
 );
 }
 void VersusLayer::onCreate(CCObject*) {
-// Disable Versus icon while Create Room is open; restore it if closed without creating
-this->setVersusIconVisible(false);
-CreateRoomPopup::create([this]() {
-this->setVersusIconVisible(true);
-})->show();
+CCDirector::sharedDirector()->replaceScene(
+CCTransitionFade::create(0.35f, CreateRoomLayer::scene())
+);
 }
 void VersusLayer::onBack(CCObject*) {
 MultiplayerState::get().leaveRoom();
 GameManager::sharedState()->fadeInMenuMusic();
 CCDirector::sharedDirector()->replaceScene(
-CCTransitionFade::create(0.4f, MenuLayer::scene(false))
+CCTransitionFade::create(0.35f, MenuLayer::scene(false))
 );
 }
 void VersusLayer::keyBackClicked() {
