@@ -6,11 +6,7 @@
 
 class VersusLayer : public cocos2d::CCLayer {
 protected:
-    cocos2d::CCSprite* m_versusBg = nullptr;
-    cocos2d::CCLayerGradient* m_plainBg = nullptr;
-
     bool init() override;
-    void setVersusIconVisible(bool visible);
     void onBack(cocos2d::CCObject*);
     void onPlay(cocos2d::CCObject*);
     void onCreate(cocos2d::CCObject*);
@@ -18,6 +14,26 @@ protected:
 
 public:
     static VersusLayer* create();
+    static cocos2d::CCScene* scene();
+};
+
+class CreateRoomLayer : public cocos2d::CCLayer {
+protected:
+    geode::TextInput* m_nameInput = nullptr;
+    geode::TextInput* m_maxPlayersInput = nullptr;
+    cocos2d::CCLabelBMFont* m_levelBtnLabel = nullptr;
+    cocos2d::CCLabelBMFont* m_privacyLabel = nullptr;
+    geode::async::TaskHolder<geode::utils::web::WebResponse> m_createHolder;
+
+    bool init() override;
+    void onBack(cocos2d::CCObject*);
+    void onOpenLevelList(cocos2d::CCObject*);
+    void onTogglePrivacy(cocos2d::CCObject*);
+    void onConfirmCreate(cocos2d::CCObject*);
+    void keyBackClicked() override;
+
+public:
+    static CreateRoomLayer* create();
     static cocos2d::CCScene* scene();
 };
 
